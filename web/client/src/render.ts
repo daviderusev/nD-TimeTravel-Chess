@@ -33,6 +33,8 @@ export function glyph(piece: number): string {
   return GLYPH[pieceType(piece)] ?? "\u265F";
 }
 
+export interface BoardArrow { from: number; to: number; kind: "spatial" | "jump" | "check"; }
+
 export interface BoardOpts {
   pieces: ArrayLike<number>;
   /** square index x + 8y */
@@ -41,6 +43,9 @@ export interface BoardOpts {
   targets?: Set<number> | null;
   captures?: Set<number> | null;
   check?: number | null;
+  arrows?: BoardArrow[];
+  /** squares highlighted periwinkle (time-travel departure/arrival) instead of yellow */
+  jumpSq?: Set<number> | null;
   labels?: boolean;
   /** Black at the bottom: rank 1 on top, file h on the left (focus board only). */
   flip?: boolean;
@@ -62,6 +67,7 @@ export function boardSvg(o: BoardOpts): string {
       let cls = "sq" + ((x + y) % 2 === 1 ? " d" : " l");
       if (o.selected === i) cls += " sel";
       if (o.last && o.last.has(i)) cls += " last";
+      if (o.jumpSq && o.jumpSq.has(i)) cls += " jmp";
       if (o.targets && o.targets.has(i)) cls += " tgt";
       if (o.check === i) cls += " chk";
       const attr = `${o.sqAttr ? ` data-sq="${x},${y}"` : ""}${o.bsq ? ` data-bsq="${x},${y},${o.bsq}"` : ""}`;
@@ -79,6 +85,15 @@ export function boardSvg(o: BoardOpts): string {
         );
       }
       parts.push(`</g>`);
+    }
+  }
+  if (o.arrows?.length) {
+    const ctr = (idx: number) => { const x = idx % 8, y = Math.floor(idx / 8); const vx = o.flip ? 7 - x : x; const vy = o.flip ? y : 7 - y; return [vx + 0.5, vy + 0.5] as const; };
+    parts.push(`<defs>${["spatial", "jump", "check"].map((k) => `<marker id="ah-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="1.6" markerHeight="1.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-${k}"/></marker>`).join("")}</defs>`);
+    for (const a of o.arrows) {
+      const [x1, y1] = ctr(a.from); const [x2, y2] = ctr(a.to);
+      if (a.kind === "jump") parts.push(`<path class="arr arr-jump" d="M${x1},${y1} Q${(x1 + x2) / 2},${(y1 + y2) / 2 - 0.9} ${x2},${y2}" marker-end="url(#ah-jump)"/>`);
+      else parts.push(`<line class="arr arr-${a.kind}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah-${a.kind})"/>`);
     }
   }
   if (o.labels) {
