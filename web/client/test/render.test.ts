@@ -51,13 +51,13 @@ test("boardSvg marks targets (dot / capture ring), last move and check", () => {
   expect(svg3).toContain('class="sq l last"');
 });
 
-test("boardSvg phantoms: dashed ring + ghost glyph, not a real piece", () => {
+test("boardSvg has no phantom projection: off-board targets are drawn on their own boards", () => {
   const pieces = new Array(64).fill(0);
   const idx = 6 + 8 * 2; // g3
-  const svg = boardSvg({ pieces, targets: new Set([idx]), phantoms: [{ idx, piece: 4, tags: ["T0"] }] });
-  expect(svg).toContain("phantom-ring");
-  expect(svg).toContain('data-phantom-tags="T0"');
-  expect(svg).toContain('class="ghostpc w"');
+  const svg = boardSvg({ pieces, targets: new Set([idx]) });
+  expect(svg).not.toContain("phantom-ring");
+  expect(svg).not.toContain("ghostpc");
+  expect(svg).not.toContain("data-phantom-tags");
   expect(svg).toContain("tgt-dot"); // same square may keep its normal target dot
   expect((svg.match(/<text class="pc /g) ?? []).length).toBe(0); // ghost is not counted as a piece
 });
