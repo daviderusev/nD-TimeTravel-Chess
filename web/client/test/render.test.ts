@@ -5,8 +5,18 @@ test("fitCellPx: a single board is capped at 340px and fits both axes", () => {
   expect(fitCellPx(570, 800, 1, 1, 20)).toBe(340); // 570px split-view pane: NOT 540
   expect(fitCellPx(390, 700, 1, 1, 12)).toBe(330); // 390px phone: board + 44px label = pane
   expect(fitCellPx(1600, 900, 3, 2, 20)).toBe(340); // wide desktop still capped
-  expect(fitCellPx(570, 800, 6, 1, 20)).toBe(120); // many columns: width floor
+  expect(fitCellPx(570, 800, 6, 1, 20)).toBe(68); // many columns: shrink until the axis column fits too
+  expect(fitCellPx(570, 800, 10, 1, 20)).toBe(64); // absolute floor
   expect(fitCellPx(1200, 600, 2, 4, 20)).toBe(92); // tall grid shrinks until it fits vertically
+});
+
+test("boardSvg hides coordinate labels on small cells, shows them on large ones", () => {
+  const pieces = new Array(64).fill(0);
+  expect(boardSvg({ pieces, labels: true, cellPx: 96 })).not.toContain('class="lb"');
+  expect(boardSvg({ pieces, labels: true, cellPx: 200 })).toContain('class="lb"');
+  expect(boardSvg({ pieces, labels: true })).toContain('class="lb"'); // flat board: no cellPx, always labelled
+  const dots = boardSvg({ pieces, targets: new Set([0]) });
+  expect(dots).toContain('r="0.19"'); // target dots are the selection language now, drawn bigger
 });
 
 test("zoomCellPx: zoomed board fits pane width and height, max 640", () => {

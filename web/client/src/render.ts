@@ -8,14 +8,14 @@ export function sqName(x: number, y: number): string {
 }
 
 /** Camera sizing model (pure, golden-tested). Fit: one cell is capped at
- *  340px, floored at 120px by width, then shrunk (floor 72px) until the
- *  whole grid — 44px timeline label, axis header (~28px) and per-cell tag
- *  overhead (~34px) included — also fits the pane height. */
+ *  340px and floored at 64px on BOTH axes, so the whole grid — 44px axis
+ *  column, axis header (~28px) and per-cell tag overhead (~34px) included —
+ *  fits the pane whenever that is geometrically possible. */
 export function fitCellPx(paneW: number, paneH: number, cols: number, rows: number, gap: number): number {
   let cell = Math.min(340, Math.floor((paneW - 16 - 44 - (cols - 1) * gap) / cols));
-  cell = Math.max(120, cell);
+  cell = Math.max(64, cell);
   const totalH = 28 + rows * (cell + 34) + (rows - 1) * gap;
-  if (totalH > paneH - 8) cell = Math.max(72, Math.floor((paneH - 8 - 28 - (rows - 1) * gap) / rows) - 34);
+  if (totalH > paneH - 8) cell = Math.max(64, Math.floor((paneH - 8 - 28 - (rows - 1) * gap) / rows) - 34);
   return cell;
 }
 
@@ -69,6 +69,8 @@ export interface BoardOpts {
   arrows?: BoardArrow[];
   /** piece slide-in: the piece on square `to` slides from square `from` (same board) */
   anim?: { from: number; to: number } | null;
+  /** rendered board width in px; coordinate labels are noise at <=120 and are hidden */
+  cellPx?: number;
   /** squares highlighted periwinkle (time-travel departure/arrival) instead of yellow */
   jumpSq?: Set<number> | null;
   labels?: boolean;
@@ -103,7 +105,7 @@ export function boardSvg(o: BoardOpts): string {
         parts.push(
           o.captures && o.captures.has(i)
             ? `<circle class="capring" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.44"/>`
-            : `<circle class="tgt-dot" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.13"/>`,
+            : `<circle class="tgt-dot" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.19"/>`,
         );
       }
       if (p && pieceType(p) !== 30) {
@@ -127,7 +129,7 @@ export function boardSvg(o: BoardOpts): string {
       else parts.push(`<line class="arr arr-${a.kind}${a.preview ? " arr-preview" : ""}" pathLength="1" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah-${a.kind})"/>`);
     }
   }
-  if (o.labels) {
+  if (o.labels && (o.cellPx == null || o.cellPx > 120)) {
     for (let vx = 0; vx < dx; vx++) {
       const x = o.flip ? dx - 1 - vx : vx;
       parts.push(`<text class="lb" x="${vx + 0.93}" y="${dy - 0.12}" text-anchor="end">${FILES[x]}</text>`);

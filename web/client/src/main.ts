@@ -152,6 +152,7 @@ const fitCell = (): number => { const d = gridDims(); return fitCellPx(paneWPx()
 const cellPx = (): number => (view.camBoard ? zoomCellPx(paneWPx(), paneHPx()) : Math.max(72, Math.round(fitCell() * view.camZoom)));
 const gridWPx = (): number => { const d = gridDims(); return 44 + d.cols * cellPx() + (d.cols - 1) * GAP(); };
 function sizeZoomEl(el: HTMLElement | null): void { if (el) { el.style.setProperty("--cell", `${cellPx()}px`); el.style.width = `${gridWPx()}px`; } }
+let lastFocusKey = ""; // focus board as of the last applyCamera: a change means "centre it"
 
 /** Animation master switch: off for e-ink and for reduced-motion users. */
 const ANIM_OK = (): boolean => !view.eink && !(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -678,7 +679,7 @@ function railsHtml(): string {
     })
     .join("");
   const toggle = reachableBoards() ? `<div class="rail"><span class="rail-lbl">Filter</span><button data-act="reach" class="${view.reachOnly ? "on" : ""}" title="Dim every board this piece cannot reach">Reachable only</button></div>` : "";
-  return `<div class="rails"><div class="rail"><span class="rail-lbl">Timelines</span>${lchips}</div>${toggle}</div>`;
+  return `<div class="rails"><div class="rail lrail"><span class="rail-lbl">Timelines</span>${lchips}</div>${toggle}</div>`;
 }
 
 /** Minimap: the whole multiverse as one compact T×L grid (5DC OL / net view);
@@ -754,20 +755,18 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       }
       // C: a spatial last move is an in-board arrow on its destination board only
       const mvArrows = la?.kind === "spatial" && la.tm === m && la.tt === t ? [{ from: sqi(la.fx, la.fy), to: sqi(la.tx, la.ty), kind: "spatial" as const }] : [];
-      // selection previews: same-board targets are drawn in-board here (never in the overlay)
-      if (view.selected && view.selOrigin === `${m},${t}`) { const [sx2, sy2] = view.selected.split(",").map(Number); for (const k of view.targets) { const c = k.split(",").map(Number); if (c[2] === m && c[3] === t) mvArrows.push({ from: sqi(sx2, sy2), to: sqi(c[0], c[1]), kind: "spatial" as const, preview: true }); } }
       const mvAnim = ANIM_OK() && la?.kind === "spatial" && la.tm === m && la.tt === t && view.selAction == null ? { from: sqi(la.fx, la.fy), to: sqi(la.tx, la.ty) } : null;
       const isNew = view.selAction == null && la != null && ((la.tm === m && la.tt === t) || (la.kind === "jump" && la.fm === m && t === maxT(m)));
       const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? (need ? "Present" : "Optional · Present") : "Past"].filter(Boolean).join(" · ");
       const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", isNew ? "newboard" : "", tgtBoards.has(`${m},${t}`) ? "tgtboard" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
       const bang = isCheck ? `<button class="checkbang" data-check="${m},${t}" title="Show the check on ${boardName(m, t)}" aria-label="Check on ${boardName(m, t)}">!</button>` : "";
       cells.push(
-        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, arrows: mvArrows, anim: mvAnim, dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
+        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, arrows: mvArrows, anim: mvAnim, labels: true, cellPx: cellPx(), dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
       );
     }
-    return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}" style="grid-template-columns:44px repeat(${maxAll + 1},var(--cell))">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
+    return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
   });
-  const axis = `<div class="mvaxis" style="grid-template-columns:44px repeat(${maxAll + 1},var(--cell))"><span class="mvcorner">L \\ T</span>${Array.from({ length: maxAll + 1 }, (_, t) => `<span class="mv-tlbl${t === ctx.presentT ? " pcol" : ""}">T${t}${t === ctx.presentT ? " ▼ present" : ""}</span>`).join("")}</div>`;
+  const axis = `<div class="mvaxis"><span class="mvcorner">L \\ T</span>${Array.from({ length: maxAll + 1 }, (_, t) => `<span class="mv-tlbl${t === ctx.presentT ? " pcol" : ""}">T${t}${t === ctx.presentT ? " ▼ present" : ""}</span>`).join("")}</div>`;
   return `<div class="mvwrap">${axis}<div class="mvgrid">${rows.join("")}</div></div>`;
 }
 
@@ -777,18 +776,9 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
   if (!grid) return;
   type Pt = readonly [number, number, number, number];
   const acts: Array<{ f: Pt; t: Pt; kind: string; sel?: boolean }> = [];
-  // Selection arrows first (drawn under last-move/check arrows): one per legal
-  // target of the selected piece, straight in-board, curved across boards.
-  if (view.selected && view.selOrigin) {
-    const [sx, sy] = view.selected.split(",").map(Number);
-    const [om, ot] = view.selOrigin.split(",").map(Number);
-    for (const k of view.targets) {
-      const c = k.split(",").map(Number);
-      if (c.length < 4) continue;
-      if (c[2] === om && c[3] === ot) continue; // same-board previews are drawn in-board by boardSvg, never in this overlay pass
-      acts.push({ f: [sx, sy, om, ot], t: [c[0], c[1], c[2], c[3]], kind: c[2] === om && c[3] === ot ? "spatial" : "jump", sel: true });
-    }
-  }
+  // NO selection arrows: a selection is dots on target squares + the target
+  // boards' frame glow + minimap flash. Only the last action's jump and any
+  // check arrows are drawn in this overlay.
   // C: spatial last moves are drawn in-board by boardSvg (see multiverseHtml);
   // only a jump/branch gets a curved cross-board overlay arrow, from the origin
   // timeline's advanced board (fm, ft+1) to the board the piece landed on.
@@ -846,13 +836,20 @@ function applyCamera(): void {
       }
     }
   } else if (cell && cmd) {
-    pan.scrollLeft = Math.max(0, cell.offsetLeft - pan.clientWidth * 0.06); pan.scrollTop = Math.max(0, cell.offsetTop - 12);
+    // present / zoom / scroll commands land with the focus board centred
+    pan.scrollLeft = Math.max(0, cell.offsetLeft - (pan.clientWidth - cell.offsetWidth) / 2); pan.scrollTop = Math.max(0, cell.offsetTop - (pan.clientHeight - cell.offsetHeight) / 2);
   } else if (cell) {
-    pan.scrollLeft = view.camX; pan.scrollTop = view.camY;
-    if (cell.offsetLeft < pan.scrollLeft || cell.offsetLeft + cell.offsetWidth > pan.scrollLeft + pan.clientWidth) pan.scrollLeft = Math.max(0, cell.offsetLeft - 8);
-    if (cell.offsetTop < pan.scrollTop || cell.offsetTop + cell.offsetHeight > pan.scrollTop + pan.clientHeight) pan.scrollTop = Math.max(0, cell.offsetTop - 8);
+    if (`${view.m},${view.t}` !== lastFocusKey) {
+      // a move / jump / next-board changed the focus: centre the present board
+      pan.scrollLeft = Math.max(0, cell.offsetLeft - (pan.clientWidth - cell.offsetWidth) / 2); pan.scrollTop = Math.max(0, cell.offsetTop - (pan.clientHeight - cell.offsetHeight) / 2);
+    } else {
+      pan.scrollLeft = view.camX; pan.scrollTop = view.camY;
+      if (cell.offsetLeft < pan.scrollLeft || cell.offsetLeft + cell.offsetWidth > pan.scrollLeft + pan.clientWidth) pan.scrollLeft = Math.max(0, cell.offsetLeft - 8);
+      if (cell.offsetTop < pan.scrollTop || cell.offsetTop + cell.offsetHeight > pan.scrollTop + pan.clientHeight) pan.scrollTop = Math.max(0, cell.offsetTop - 8);
+    }
   }
   sizeZoomEl(zoomEl); // wrapper is always exactly the grid's size: no dead space
+  lastFocusKey = `${view.m},${view.t}`;
   view.camX = pan.scrollLeft; view.camY = pan.scrollTop;
 }
 
@@ -998,7 +995,7 @@ function render(): void {
     <section class="center">
       ${mvMode ? `<div class="mvpan" id="mvpan"><div class="mvzoom" style="--cell:${cellPx()}px;width:${gridWPx()}px">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
-      ${railsHtml()}<div class="only-mobile">${minimapHtml()}</div>
+      ${railsHtml()}<details class="box panel only-mobile mapfold"><summary>Board map</summary>${minimapHtml()}</details>
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
     <aside class="side">
