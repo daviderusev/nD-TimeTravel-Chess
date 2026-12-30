@@ -153,6 +153,16 @@ export function buildWesternPalette(dims: Dims, opts: PaletteOptions): (PieceDef
   const CheckDetector = newPiece("Check Detector", PT.CHECK_DETECTOR, D);
   CheckDetector.subpieces = [QueenCapture, KnightCapture];
 
+  const RoyalQueen = newPiece("Royal Queen", PT.ROYAL_QUEEN, D);
+  setAgonals(RoyalQueen, all);
+  setConditions(RoyalQueen, [4]);
+  if (useFL) setMutualExclusions(RoyalQueen, forwardLateralRule);
+
+  const CommonKing = newPiece("Common King", PT.COMMON_KING, D);
+  setAgonals(CommonKing, all);
+  setRange(CommonKing, 1);
+  if (useFL) setMutualExclusions(CommonKing, forwardLateralRule);
+
   const rPawn = newPiece("Reverse Pawn", PT.R_PAWN, D);
   setAgonals(rPawn, [1]);
   setRange(rPawn, 1);
@@ -265,6 +275,8 @@ export function buildWesternPalette(dims: Dims, opts: PaletteOptions): (PieceDef
   assign(QueenCapture);
   assign(KnightCapture);
   assign(CheckDetector);
+  assign(RoyalQueen);
+  assign(CommonKing);
   assign(Devil);
   assign(PawnStarting);
   assign(PawnAttacking);

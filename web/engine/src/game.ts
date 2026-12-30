@@ -150,7 +150,8 @@ export class Game {
    * boards played, not in check). If no such sequence exists, a player who
    * is in check loses by checkmate; a player who is not in check draws by
    * stalemate (no legal move). The search is budgeted: if the budget runs
-   * out the position is treated as not over, never as mate.
+   * out the position is treated as not over, never as mate. Softmate is
+   * not a result and is reported separately via isSoftmate().
    */
   gameOver(): GameOver | null {
     if (this.pendingMoves.length) return null;
@@ -179,7 +180,7 @@ export class Game {
     return out;
   }
 
-  private hasSubmittableTurn(player: number): boolean {
+  private hasSubmittableTurn(player: number, allowBranching = true): boolean {
     let budget = 4000;
     let inconclusive = false;
     const initial = this.pendingBoards(player).length;
@@ -193,7 +194,13 @@ export class Game {
       const pending = this.pendingBoards(player);
       if (!pending.length) return false;
       for (const cand of this.legalMovesForBoard(pending[0], player)) {
+        const timelinesBefore = this.mv.timelines().length;
         if (!this.applyMove(cand.from, cand.to)) continue;
+        const branched = this.mv.timelines().length > timelinesBefore;
+        if (!allowBranching && branched) {
+          this.undo();
+          continue;
+        }
         const ok = dfs(depth + 1);
         this.undo();
         if (ok || inconclusive) return true;
@@ -202,6 +209,19 @@ export class Game {
     };
     const found = dfs(0);
     return inconclusive || found;
+  }
+
+  /**
+   * Softmate (official, NOT a game result): the player to move is in check,
+   * a submittable turn exists, but every submittable turn includes a move
+   * that creates a new timeline (branches into the past). Budget exhaustion
+   * inside the search is treated as "not softmate", never as a guess.
+   */
+  isSoftmate(player: number = this.currentPlayer): boolean {
+    if (this.pendingMoves.length) return false;
+    if (!this.isInCheck(player)) return false;
+    if (!this.hasSubmittableTurn(player, true)) return false; // mate, not softmate
+    return !this.hasSubmittableTurn(player, false);
   }
 
   canMakeMove(from: Coord, to: Coord): Move | null {
@@ -219,6 +239,13 @@ export class Game {
     return this.rules.canMakeMove(this.mv, this.currentPlayer, click);
   }
 
+  /**
+   * Official submission gate: at least one move played, every Present board
+   * of the side to move played (the Present is recomputed after every
+   * sub-move, so a board that becomes Present mid-action counts), and no
+   * live royal left capturable (pass test). Playable boards beyond the
+   * Present are optional and never block submission.
+   */
   canSubmitTurn(): boolean {
     if (this.pendingMoves.length === 0) return false;
     if (this.rules.isPlayerInCheck(this.mv, this.currentPlayer)) return false;

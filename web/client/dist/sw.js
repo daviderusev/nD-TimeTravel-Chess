@@ -1,5 +1,5 @@
 /* Offline-first service worker: cache the app shell, serve cache, fall back to index. */
-const CACHE = "ndchess-63076ee4ac";
+const CACHE = "ndchess-456f4eb406";
 const ASSETS = ["./", "./index.html", "./main.js", "./styles.css", "./manifest.webmanifest", "./icon.svg"];
 
 self.addEventListener("install", (event) => {

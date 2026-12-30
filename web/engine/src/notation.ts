@@ -20,6 +20,8 @@ const LETTERS: Record<number, string> = {
   13: "P",
   14: "V",
   15: "P",
+  16: "Y",
+  17: "C",
   26: "P",
   27: "P",
   28: "P",

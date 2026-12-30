@@ -21,6 +21,8 @@ const CHAR_TO_TYPE: Record<string, number> = {
   n: 4,
   r: 5,
   p: 6,
+  y: 16,
+  c: 17,
 };
 
 /**

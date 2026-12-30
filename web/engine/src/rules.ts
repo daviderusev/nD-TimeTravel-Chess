@@ -1,5 +1,5 @@
 /** Move generation / legality, ported from RuleSet.cs and nChessPiece.cs. */
-import { COND, PIECE_COUNT, pieceColor, pieceType, type Coord } from "./types";
+import { COND, PIECE_COUNT, PT, pieceColor, pieceType, type Coord } from "./types";
 import { addCoord, coordEquals } from "./coords";
 import { enumerateSubPieces, hasCondition, type PieceDef } from "./pieces";
 import type { MultiverseLike } from "./multiverse";
@@ -207,7 +207,7 @@ export class Rules {
     return out.length ? out : null;
   }
 
-  /** Royalty coords of `player` in check, under the same own-board rule as isPlayerInCheck. */
+  /** Live royalty coords of `player` that the opponent could capture (pass test). */
   checkedRoyalty(mv: MultiverseLike, player: number): Coord[] {
     const royalty = mv.getRoyalty();
     if (!royalty) return [];
@@ -215,8 +215,9 @@ export class Rules {
     for (const coord of royalty) {
       const piece = mv.getPieceAt(coord);
       if (piece === 0 || pieceColor(piece) !== player) continue;
+      const rm = coord.length > 2 ? coord[coord.length - 2] : 0;
+      if (!mv.isActiveTimeline(rm)) continue;
       if (this.getCheckingCoordinates(mv, coord) === null) continue;
-      if (mv.isPlayersBoard(coord, player) && mv.timeTravel) continue;
       out.push(coord.slice());
     }
     return out;
@@ -228,7 +229,8 @@ export class Rules {
     if (!valid) return null;
     const out: Coord[] = [];
     for (const c of valid) {
-      if (mv.isInBounds(c) && mv.isBoardActive(c)) {
+      const cm = c.length > 2 ? c[c.length - 2] : 0;
+      if (mv.isInBounds(c) && mv.isBoardActive(c) && mv.isActiveTimeline(cm)) {
         const piece = mv.getPieceAt(c);
         if (piece >= 0 && this.isCoordinateInTargetCoords(mv, c, kingCoord)) out.push(c);
       }
@@ -237,10 +239,16 @@ export class Rules {
   }
 
   /**
-   * GameInstance.IsPlayerInCheck: in a time-travel multiverse a king in check on
-   * the player's OWN board (t % 2 == player) is ignored (the player answers it
-   * with a move); a king in check on another board is a real check. On a flat
-   * board (Singularity) every check counts.
+   * Check as the official pass test: could the opponent, after `player`
+   * passes on every Present board, capture any of `player`'s live royals
+   * (king or royal queen, on an active timeline) from any board/time?
+   * This counts a royal in check on the player's OWN board too. The Unity
+   * reference (GameInstance.IsPlayerInCheck) exempts the own board — the
+   * research overrides that for submission and mate evaluation; moving
+   * into check mid-action remains legal, only submission is gated (see
+   * Game.canSubmitTurn). Attackers and royals on inactive timelines do
+   * not count (frozen timelines cannot be played); the research leaves
+   * that point open, flagged in SUMMARY.
    */
   isPlayerInCheck(mv: MultiverseLike, player: number): boolean {
     const royalty = mv.getRoyalty();
@@ -248,10 +256,9 @@ export class Rules {
     for (const coord of royalty) {
       const piece = mv.getPieceAt(coord);
       if (piece !== 0 && pieceColor(piece) === player) {
-        if (this.getCheckingCoordinates(mv, coord) !== null) {
-          const ignoreBoard = mv.isPlayersBoard(coord, player) && mv.timeTravel;
-          if (!ignoreBoard) return true;
-        }
+        const rm = coord.length > 2 ? coord[coord.length - 2] : 0;
+        if (!mv.isActiveTimeline(rm)) continue;
+        if (this.getCheckingCoordinates(mv, coord) !== null) return true;
       }
     }
     return false;
@@ -270,6 +277,9 @@ export class Rules {
     if (!(pieceTo === 0 || pieceColor(pieceFrom) !== pieceColor(pieceTo))) return null;
     if (enforceTurns && pieceColor(pieceFrom) !== currentPlayersTurn) return null;
     if (enforceMoves && !this.isCoordinateInTargetCoords(mv, coordFrom, coordTo)) return null;
+    // Official en passant is spatial / same-board only: a ghost pawn on a
+    // different board than the capturing pawn is not a legal target at all.
+    if (pieceType(pieceTo) === PT.GHOST_PAWN && coordFrom.length > 2 && (coordFrom[coordFrom.length - 2] !== coordTo[coordTo.length - 2] || coordFrom[coordFrom.length - 1] !== coordTo[coordTo.length - 1])) return null;
 
     const move: Move = { commands: [{ pfrom: pieceFrom, pto: pieceTo, from: coordFrom.slice(), to: coordTo.slice() }] };
     const enPassant = this.generateEnPassantCommand(mv, pieceFrom, pieceTo, coordFrom, coordTo);
@@ -286,6 +296,7 @@ export class Rules {
   generateEnPassantCommand(mv: MultiverseLike, pieceFrom: number, pieceTo: number, coordFrom: Coord, coordTo: Coord): Command | null {
     if (pieceTo % PIECE_COUNT !== 30) return null;
     if (pieceFrom % PIECE_COUNT !== 6) return null;
+    if (coordFrom.length > 2 && (coordFrom[coordFrom.length - 2] !== coordTo[coordTo.length - 2] || coordFrom[coordFrom.length - 1] !== coordTo[coordTo.length - 1])) return null;
     const direction = -1 + 2 * pieceColor(pieceFrom);
     for (let i = 0; i < coordTo.length; i++) {
       const offset = new Array(coordTo.length).fill(0);

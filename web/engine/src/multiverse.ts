@@ -56,6 +56,9 @@ export interface MultiverseLike {
   isPlayersBoard(coord: Coord, player: number): boolean;
   isBoardActive(coord: Coord): boolean;
   countPlayersActiveBoards(player: number): number;
+  presentTime(): number;
+  isActiveTimeline(m: number): boolean;
+  presentBoards(player: number): PendingBoard[];
   boardsNeedingMove(player: number): PendingBoard[];
   optionalBoards(player: number): PendingBoard[];
   getPlayableNodes(player: number): MVNodeState[] | null;
@@ -315,6 +318,27 @@ export class MVTime implements MultiverseLike {
     return minTime;
   }
 
+  presentTime(): number {
+    return this.calculatePresentTime();
+  }
+
+  isActiveTimeline(m: number): boolean {
+    return Math.abs(m) <= this.calculatePresentWidth();
+  }
+
+  /** Official Present boards: latest boards on active timelines whose t is
+   *  the Present time and whose side to move is `player`. */
+  presentBoards(player: number): PendingBoard[] {
+    const present = this.calculatePresentTime();
+    const out: PendingBoard[] = [];
+    for (const [m, maxT] of this.timelineMaxT) {
+      if (!this.isActiveTimeline(m)) continue;
+      const node = this.getNode(m, maxT);
+      if (node && node.t === present && this.isTimePlayers(node.t, player)) out.push({ m, t: node.t });
+    }
+    return out;
+  }
+
   isTimePlayers(t: number, player: number): boolean {
     return t % 2 === player;
   }
@@ -331,28 +355,14 @@ export class MVTime implements MultiverseLike {
     return this.timelineMaxT.get(node.m) === node.t;
   }
 
+  /** Present boards of `player` still to play (name kept for compatibility). */
   countPlayersActiveBoards(player: number): number {
-    const mMax = this.calculatePresentWidth();
-    const present = this.calculatePresentTime();
-    let count = 0;
-    for (const [m, maxT] of this.timelineMaxT) {
-      const node = this.getNode(m, maxT);
-      if (node && node.t <= present && Math.abs(m) <= mMax && this.isTimePlayers(node.t, player)) count++;
-    }
-    return count;
+    return this.presentBoards(player).length;
   }
 
+  /** Boards the player must still play this action: exactly the Present boards. */
   boardsNeedingMove(player: number): PendingBoard[] {
-    const mMax = this.calculatePresentWidth();
-    const present = this.calculatePresentTime();
-    const out: PendingBoard[] = [];
-    for (const [m, maxT] of this.timelineMaxT) {
-      const node = this.getNode(m, maxT);
-      if (node && node.t <= present && Math.abs(m) <= mMax && this.isTimePlayers(node.t, player)) {
-        out.push({ m, t: node.t });
-      }
-    }
-    return out;
+    return this.presentBoards(player);
   }
 
   /**
@@ -397,13 +407,21 @@ export class MVTime implements MultiverseLike {
   }
 
   getRoyalty(): Coord[] | null {
+    // Live royals only: the latest board of each ACTIVE timeline (past boards
+    // are history snapshots, inactive timelines are frozen). Royal pieces:
+    // king (1), royal queen (16) and shogi king (32); a common king (17) is
+    // deliberately NOT royal. The Unity reference scans every board — see
+    // SUMMARY for why this port diverges.
     const out: Coord[] = [];
-    const idx = (mm: number) => mm < 0 ? Math.abs(mm) * 2 - 1 : Math.abs(mm) * 2;
-    const ordered = [...this.nodes.values()].sort((a, b) => idx(a.m) - idx(b.m) || a.t - b.t);
-    for (const node of ordered) {
+    const idx = (mm: number) => (mm < 0 ? Math.abs(mm) * 2 - 1 : Math.abs(mm) * 2);
+    const ordered = [...this.timelineMaxT.entries()].sort((a, b) => idx(a[0]) - idx(b[0]));
+    for (const [m, maxT] of ordered) {
+      if (!this.isActiveTimeline(m)) continue;
+      const node = this.getNode(m, maxT);
+      if (!node) continue;
       for (let s = 0; s < node.pieces.length; s++) {
         const type = pieceType(node.pieces[s]);
-        if (type === 1 || type === 32) out.push([...indexCoord(s, this.spatialDims), node.m, node.t]);
+        if (type === 1 || type === 16 || type === 32) out.push([...indexCoord(s, this.spatialDims), node.m, node.t]);
       }
     }
     return out.length ? out : null;
@@ -601,6 +619,18 @@ export class Singularity implements MultiverseLike {
     return true;
   }
 
+  presentTime(): number {
+    return 0;
+  }
+
+  isActiveTimeline(_m: number): boolean {
+    return true;
+  }
+
+  presentBoards(_player: number): PendingBoard[] {
+    return [{ m: 0, t: 0 }];
+  }
+
   countPlayersActiveBoards(_player: number): number {
     return 0;
   }
@@ -627,7 +657,7 @@ export class Singularity implements MultiverseLike {
     const out: Coord[] = [];
     for (let s = 0; s < this.root.pieces.length; s++) {
       const type = pieceType(this.root.pieces[s]);
-      if (type === 1 || type === 32) out.push(indexCoord(s, this.spatialDims));
+      if (type === 1 || type === 16 || type === 32) out.push(indexCoord(s, this.spatialDims));
     }
     return out.length ? out : null;
   }
