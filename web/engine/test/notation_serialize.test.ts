@@ -28,10 +28,10 @@ test("notation: time-travel move includes both boards", () => {
   const g = createGame({ variant: "tt-standard" });
   g.applyMove([6, 0, 0, 0], [5, 2, 0, 0]); g.submitTurn();
   g.applyMove([6, 7, 0, 1], [5, 5, 0, 1]); g.submitTurn();
-  const mv = g.applyMove([5, 2, 0, 2], [7, 2, 0, 0])!;
+  const mv = g.applyMove([5, 2, 0, 2], [6, 2, 0, 0])!;
   expect(mv).not.toBeNull();
   const text = moveText(mv);
-  expect(text).toContain("Nf3→h3");
+  expect(text).toContain("Nf3→g3");
   expect(text).toContain("T2 L0→T0 L0");
   expect(coordText([4, 1, 0, 2])).toBe("e2@m0·t2");
   expect(turnText([mv])).toBe(text);

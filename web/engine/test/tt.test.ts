@@ -33,8 +33,10 @@ test("TT: a standard move advances the timeline to t+1 and the turn flips on sub
   expect(g.submitTurn()).toBe(true);
   expect(g.currentPlayer).toBe(1);
   expect(g.pendingBoards(1)).toEqual([{ m: 0, t: 1 }]);
-  // black knight from the t=1 board
-  expect(set(g.targets([6, 7, 0, 1]))).toEqual(["5,5,0,1", "7,5,0,1"]);
+  // black knight from the t=1 board: f6/h6 on its own board, plus f6 on the
+  // t=0 board — a (2 in y, 1 in T) jump; T is a normal axis since G3, so the
+  // T component lands 1 ply away, not 2
+  expect(set(g.targets([6, 7, 0, 1]))).toEqual(["5,5,0,1", "6,5,0,0", "7,5,0,1"]);
   expect(g.applyMove([6, 7, 0, 1], [5, 5, 0, 1])).not.toBeNull(); // Ng8-f6
   expect(g.submitTurn()).toBe(true);
   expect(g.currentPlayer).toBe(0);
@@ -52,14 +54,16 @@ test("TT: a move back in time splits a new timeline, advances both, and keeps pa
   const from = [5, 2, 0, 2]; // white knight f3 on the present board
   const targets = g.targets(from)!;
   const keys = set(targets);
-  // knight time-travel targets: t offset -1 lands on t = 2 + 2*(-1) = 0, other axis ±2
-  expect(keys).toContain(key([7, 2, 0, 0])); // h3 on the t=0 board (x+2, time -1)
-  expect(keys).toContain(key([3, 2, 0, 0])); // d3 on the t=0 board (x-2, time -1)
-  expect(keys).toContain(key([5, 4, 0, 0])); // f5 on the t=0 board (y+2, time -1)
-  expect(keys).toContain(key([4, 4, 0, 2])); // f5? (x-1, y+2) e5 on the present board
+  // knight time-travel targets (G3: offsets land as written — a 1 in T is 1 ply)
+  expect(keys).toContain(key([7, 2, 0, 1])); // h3 on the t=1 board (x+2, time -1)
+  expect(keys).toContain(key([3, 2, 0, 1])); // d3 on the t=1 board (x-2, time -1)
+  expect(keys).toContain(key([5, 4, 0, 1])); // f5 on the t=1 board (y+2, time -1)
+  expect(keys).toContain(key([6, 2, 0, 0])); // g3 on the t=0 board (x+1, time -2)
+  expect(keys).toContain(key([5, 3, 0, 0])); // f4 on the t=0 board (y+1, time -2)
+  expect(keys).toContain(key([4, 4, 0, 2])); // e5 on the present board (x-1, y+2)
   expect(keys).toContain(key([6, 4, 0, 2])); // g5 on the present board
 
-  const mv = g.applyMove(from, [7, 2, 0, 0]); // time-travel move to (0,0)
+  const mv = g.applyMove(from, [6, 2, 0, 0]); // time-travel move to g3 on (0,0)
   expect(mv).not.toBeNull();
   // new timeline m=1 at t=1 (clone of board (0,0) + the knight), origin timeline advanced to t=3 without it
   const mvt = g.mv as MVTime;
@@ -73,7 +77,7 @@ test("TT: a move back in time splits a new timeline, advances both, and keeps pa
     [0, 3],
     [1, 1],
   ]);
-  expect(g.getPiece([7, 2, 1, 1])).toBe(4); // knight arrived
+  expect(g.getPiece([6, 2, 1, 1])).toBe(4); // knight arrived
   expect(g.getPiece([5, 2, 0, 3])).toBe(0); // removed from the origin timeline's new board
   expect(g.getPiece([5, 2, 0, 2])).toBe(4); // past node unchanged
   expect(g.getPiece([4, 1, 1, 1])).toBe(6); // cloned initial position on the new timeline

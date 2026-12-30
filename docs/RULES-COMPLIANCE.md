@@ -35,9 +35,9 @@ Status key: **implemented** (code does this) · **partial** (partly / untested) 
 1. ~~**Castling** (rows K1–K6)~~ — DONE (step 2): generator in rules.ts,
    rights from the per-node change counters, 5DFEN `+` carries moved
    state; tests in castling.test.ts.
-2. **Doubled-time quirk** (row G3) — `addCoord` applies the time
-   component twice; the researched game treats T as a normal axis.
-   Keeping it is a deliberate Unity-parity decision the owner must make.
+2. ~~**Doubled-time quirk** (row G3)~~ — DONE (step 3, owner directed):
+   addCoord applies T once and stripCore walks every ply; the affected
+   test expectations were recomputed from the rule.
 3. **Inactive-timeline check scoping** (row C4) — we scope attackers to
    active timelines; no source settles this. Needs an empirical ruling
    against Kairos / 5D Chess Lab behaviour.
@@ -59,8 +59,8 @@ Status key: **implemented** (code does this) · **partial** (partly / untested) 
 | --- | --- | --- | --- | --- |
 | G1 | Four axes: file x, rank y, turn T (horizontal), timeline L (vertical); one step = 1 square OR 1 turn OR 1 timeline. | wiki.gg Rules; Wikipedia | implemented | engine tt.test.ts (branching line), client render goldens |
 | G2 | Each (T,L) point holds two boards (White-to-move / Black-to-move); a board's side to move is its t parity. | wiki.gg; docs/5D-UI-REFERENCE.md | implemented | tt.test.ts |
-| G3 | T is a normal axis: a move offset of 1 in T lands 1 turn away. | Wikipedia piece geometry | **wrong** — `coords.addCoord` applies the time component twice (Unity quirk, baked into tt.test.ts expectations). Deliberate parity-vs-rules decision pending. | tt.test.ts (pins the quirk) |
-| G4 | Sliders (rook/bishop/queen/unicorn/dragon/princess) travel a continuous series of unobstructed squares and consider only own-colour boards. | Wikipedia | partial — occlusion strips exist (rules.ts passOcclusion) but the doubled-time quirk distorts temporal strips; own-colour restriction is enforced at move level, not per-strip. | no test |
+| G3 | T is a normal axis: a move offset of 1 in T lands 1 turn away. | Wikipedia piece geometry | implemented (step 3, owner directed) — addCoord applies T once; stripCore walks every ply (its halving/doubling compensation removed with the quirk); the Unity reference doubles T and diverges here deliberately. | tt.test.ts (branching line recomputed: Nf3>g3@(0,0)), notation5d.test.ts, fidelity.test.ts |
+| G4 | Sliders (rook/bishop/queen/unicorn/dragon/princess) travel a continuous series of unobstructed squares and consider only own-colour boards. | Wikipedia | partial — occlusion strips exist (rules.ts passOcclusion) and since step 3 walk every ply in T; own-colour restriction is enforced at move level, not per-strip. | no test |
 | G5 | Knights jump: no unobstructed path required, including over missing boards. | Wikipedia; Fandom Pieces | implemented | tt.test.ts (knight branch) |
 
 ### Initial setups and variants
@@ -164,8 +164,8 @@ Status key: **implemented** (code does this) · **partial** (partly / untested) 
 ## Implementation order (step 2+)
 
 1. ~~Castling K1–K6~~ — DONE in step 2 (castling.test.ts).
-2. Owner decision on G3 (doubled time), then either the fix + test
-   rewrite or a documented waiver in this file.
+2. ~~G3 (doubled time)~~ — DONE in step 3 (owner directed the fix;
+   expectations recomputed, not copied).
 3. C4 empirical ruling (inactive-timeline attackers) against Kairos /
    5D Chess Lab, then code + test.
 4. Official setups V2–V6 (Turn Zero first — needs negative-t root

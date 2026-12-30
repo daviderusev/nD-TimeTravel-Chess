@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createGame } from "../src/game";
 import { parseSetup } from "../src/variants";
+import { gameFrom5DFEN } from "../src/notation5d";
 import type { MVTime } from "../src/multiverse";
 import type { Move } from "../src/rules";
 
@@ -11,7 +12,7 @@ describe("fidelity: Present-only submission", () => {
     g.submitTurn();
     g.applyMove([6, 7, 0, 1], [5, 5, 0, 1]); // 1... Nf6
     g.submitTurn();
-    g.applyMove([5, 2, 0, 2], [7, 2, 0, 0]); // 2. Nf3>h3@(0,0): branches to L+1, origin advances to t3
+    g.applyMove([5, 2, 0, 2], [6, 2, 0, 0]); // 2. Nf3>g3@(0,0): branches to L+1, origin advances to t3
     // the Present is recomputed after the sub-move: it is dragged back to t1,
     // and the new Present board is Black's, so White may submit at once
     expect((g.mv as MVTime).presentTime()).toBe(1);
@@ -94,24 +95,46 @@ describe("fidelity: check as the pass test", () => {
 
 describe("fidelity: softmate", () => {
   test("in check, escapes only by branching into the past: softmate, and not a result", () => {
-    // White Kg1 boxed in by f2/g2/h2 pawns, black king b8, black rook a2,
-    // white pawn d2. 1. d3 Ra1+ and the rook covers f1/h1 while the pawns
-    // cover the rest of the king's spatial moves and cannot block rank 1.
-    // The only resolving move is the king jumping back to board (0,0),
-    // where the rook still stands on a2: that move branches.
-    const setup = parseSetup("1k6/8/8/8/8/8/r2P1PPP/6K1", 8, 8);
-    const g = createGame({ variant: "tt-standard", setup });
-    expect(g.isSoftmate(0)).toBe(false); // nobody is in check yet
-    expect(g.applyMove([3, 1, 0, 0], [3, 2, 0, 0])).not.toBeNull(); // 1. d3
-    expect(g.submitTurn()).toBe(true);
-    expect(g.isSoftmate(1)).toBe(false); // Black is not in check
-    expect(g.applyMove([0, 1, 0, 1], [0, 0, 0, 1])).not.toBeNull(); // 1... Ra1+
-    expect(g.submitTurn()).toBe(true);
+    // Rebuilt for the corrected geometry (G3). The old position relied on
+    // the doubled-time quirk: its escape was the king stepping 1 in T,
+    // which used to land 2 plies back on (0,0). Now a 1-in-T step lands on
+    // the opponent's board (illegal), so that position is plain checkmate.
+    // Here the skeleton is the same — White Kg1 boxed in by f2/g2/h2 pawns,
+    // Ra1+ along the rank, f1/h1 covered, no capture and no block — but the
+    // only resolving move is the king stepping one TIMELINE sideways onto
+    // board (1,2). Timeline 1's latest board is (1,4), so (1,2) is a past
+    // board: the step splits a new timeline (which is born inactive, so
+    // the escaped king is not scanned there). Every non-branching move
+    // leaves the king in check on the advanced board (0,3).
+    const g = gameFrom5DFEN(
+      "(0T0)k7/8/8/8/8/8/8/4K3 (0T1)k7/8/8/8/8/8/8/4K3 (0T2)k7/8/8/8/8/8/5PPP/r5K1 " +
+      "(1T0)k7/8/8/8/8/8/8/4K3 (1T1)k7/8/8/8/8/8/8/4K3 (1T2)k7/8/8/8/8/8/8/4K3 " +
+      "(1T3)k7/8/8/8/8/8/8/4K3 (1T4)k7/8/8/8/8/8/8/4K3:w",
+    );
+    expect((g.mv as MVTime).timelines()).toEqual([
+      [0, 2],
+      [1, 4],
+    ]);
     expect(g.currentPlayer).toBe(0);
     expect(g.pendingBoards(0)).toEqual([{ m: 0, t: 2 }]);
     expect(g.isInCheck(0)).toBe(true);
     expect(g.gameOver()).toBeNull(); // softmate is not a result
     expect(g.isSoftmate(0)).toBe(true);
     expect(g.isSoftmate(1)).toBe(false);
+    // a spatial step does not resolve the check: Kf1 is playable mid-turn
+    // but the turn cannot be submitted with the rook still on the rank
+    expect(g.applyMove([6, 0, 0, 2], [5, 0, 0, 2])).not.toBeNull(); // Kf1
+    expect(g.canSubmitTurn()).toBe(false);
+    g.undo();
+    // the branching escape: Kg1 steps sideways onto the past board (1,2)
+    expect(g.applyMove([6, 0, 0, 2], [6, 0, 1, 2])).not.toBeNull();
+    expect((g.mv as MVTime).timelines()).toEqual([
+      [0, 3],
+      [1, 4],
+      [2, 3],
+    ]);
+    expect(g.canSubmitTurn()).toBe(true);
+    expect(g.submitTurn()).toBe(true);
+    expect(g.currentPlayer).toBe(1);
   });
 });

@@ -82,7 +82,9 @@ function stripCore(
   const n = Math.min(from.length, to.length);
   const offset: number[] = new Array(n).fill(0);
   for (let i = 0; i < n; i++) offset[i] = to[i] - from[i];
-  if (timeIndex >= 0 && timeIndex < offset.length) offset[timeIndex] = Math.trunc(offset[timeIndex] / 2);
+  // G3: T is a normal axis — the strip walks every ply. (The reference
+  // halved the time offset and stepped by 2 to match its doubled-time
+  // AddCoordinate; `timeIndex` is now unused and kept only for parity.)
   const mx = Math.max(...offset);
   const mn = Math.min(...offset);
   const maxAbs = Math.abs(mx > -mn ? mx : mn);
@@ -98,7 +100,6 @@ function stripCore(
   const steps = gcf;
   const strip: number[] = new Array(steps).fill(0);
   const sentinel = from.slice();
-  if (timeIndex >= 0 && timeIndex < offset.length) offset[timeIndex] *= 2;
   for (let i = 0; i < steps; i++) {
     for (let j = 0; j < offset.length; j++) sentinel[j] = from[j] + offset[j] * (i + 1);
     if (hasBoardAt(from)) strip[i] = getPieceAt(sentinel);

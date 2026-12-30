@@ -34,18 +34,15 @@ export function inBounds(coord: Coord | null | undefined, dims: Dims): boolean {
 }
 
 /**
- * Port of RuleSet.AddCoordinate. The time axis component is applied twice
- * (`co[i] += c2[i]; if (i == time_index) co[i] += c2[i]`), so an offset of
- * 1 in time moves the coordinate by 2 time steps. This is a quirk of the
- * reference engine ("time moves count 2 plies") that the port keeps.
+ * Add an offset to a coordinate. G3 (official rules): T is a normal axis —
+ * an offset of 1 in time lands 1 ply away. The Unity reference applied the
+ * time component twice ("time moves count 2 plies"); that quirk is NOT
+ * kept — see docs/RULES-COMPLIANCE.md row G3.
  */
 export function addCoord(from: Coord, offset: Coord, timeIndex: number): Coord {
   const len = Math.max(from.length, offset.length);
   const out: Coord = new Array(len).fill(0);
   for (let i = 0; i < len; i++) out[i] = (from[i] ?? 0) + (offset[i] ?? 0);
-  if (timeIndex >= 0 && timeIndex < Math.min(from.length, offset.length)) {
-    out[timeIndex] += offset[timeIndex];
-  }
   return out;
 }
 

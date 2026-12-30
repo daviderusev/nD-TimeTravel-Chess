@@ -17,7 +17,7 @@ describe("5DFEN", () => {
     const g = createGame({ variant: "tt-standard" });
     g.applyMove([6, 0, 0, 0], [5, 2, 0, 0]); g.submitTurn();
     g.applyMove([6, 7, 0, 1], [5, 5, 0, 1]); g.submitTurn();
-    g.applyMove([5, 2, 0, 2], [7, 2, 0, 0]); // branch to L+1
+    g.applyMove([5, 2, 0, 2], [6, 2, 0, 0]); // branch to L+1 (Nf3>g3@(0,0) since G3)
     const fen = gameTo5DFEN(g);
     const g2 = gameFrom5DFEN(fen);
     const boards = (gg: typeof g) => gg.mv.allNodes().map((n) => [n.m, n.t, Array.from(n.pieces)]);
@@ -75,7 +75,7 @@ describe("5DPGN", () => {
     const g = createGame({ variant: "tt-standard" });
     g.applyMove([6, 0, 0, 0], [5, 2, 0, 0]); g.submitTurn();
     g.applyMove([6, 7, 0, 1], [5, 5, 0, 1]); g.submitTurn();
-    const mv = g.canMakeMove([5, 2, 0, 2], [7, 2, 0, 0])!;
-    expect(formatSubmove(submoveTo5DPGN(g, mv))).toBe("(0T2)Nf3>>(0T0)h3~");
+    const mv = g.canMakeMove([5, 2, 0, 2], [6, 2, 0, 0])!;
+    expect(formatSubmove(submoveTo5DPGN(g, mv))).toBe("(0T2)Nf3>>(0T0)g3~");
   });
 });
