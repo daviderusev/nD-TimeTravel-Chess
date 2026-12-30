@@ -1,0 +1,20 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch: {}
+
+jobs:
+  bun:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Engine tests
+        run: cd web/engine && bun test
+      - name: Web tests + build
+        run: cd web/client && bun test && bun run build.ts

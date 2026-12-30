@@ -1,0 +1,11 @@
+{
+  "name": "@ndchess/web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "2D web client for nD Time Travel Chess (vanilla TS, PWA, e-ink mode)",
+  "scripts": {
+    "build": "bun run build.ts",
+    "serve": "bun run build.ts && bunx serve dist -l 4317"
+  }
+}

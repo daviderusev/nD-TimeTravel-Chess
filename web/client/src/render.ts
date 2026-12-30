@@ -1,0 +1,83 @@
+/** Pure SVG render helpers for the 2D client (no DOM access). */
+import { pieceColor, pieceType } from "../../engine/src/index";
+
+export const FILES = "abcdefgh";
+
+export function sqName(x: number, y: number): string {
+  return FILES[x] + (y + 1);
+}
+
+const GLYPH: Record<number, string> = {
+  1: "\u265A", // king
+  2: "\u265B", // queen
+  3: "\u265D", // bishop
+  4: "\u265E", // knight
+  5: "\u265C", // rook
+  6: "\u265F", // pawn
+  7: "\u265E",
+  8: "\u265B",
+  9: "\u265D",
+  10: "\u265B",
+  11: "\u265E",
+  13: "\u265F",
+  14: "\u265E",
+  15: "\u265F",
+  26: "\u265F",
+  27: "\u265F",
+  28: "\u265F",
+  29: "\u265F",
+};
+
+/** White = outlined glyph (codepoint - 6), black = solid. */
+export function glyph(piece: number): string {
+  const g = GLYPH[pieceType(piece)] ?? "\u265F";
+  return pieceColor(piece) === 0 ? String.fromCodePoint(g.codePointAt(0)! - 6) : g;
+}
+
+export interface BoardOpts {
+  pieces: ArrayLike<number>;
+  /** square index x + 8y */
+  selected?: number | null;
+  targets?: Set<number> | null;
+  captures?: Set<number> | null;
+  check?: number | null;
+  labels?: boolean;
+  sqAttr?: boolean;
+  cls?: string;
+}
+
+/** Render an 8x8 board as SVG. Squares carry data-sq="x,y" when sqAttr is set. */
+export function boardSvg(o: BoardOpts): string {
+  const parts: string[] = [];
+  for (let y = 7; y >= 0; y--) {
+    for (let x = 0; x < 8; x++) {
+      const i = x + 8 * y;
+      const p = (o.pieces[i] ?? 0) | 0;
+      const vy = 7 - y;
+      let cls = "sq" + ((x + y) % 2 === 1 ? " d" : " l");
+      if (o.selected === i) cls += " sel";
+      if (o.targets && o.targets.has(i)) cls += " tgt";
+      if (o.check === i) cls += " chk";
+      const attr = o.sqAttr ? ` data-sq="${x},${y}"` : "";
+      parts.push(`<g class="${cls}"${attr}><rect x="${x}" y="${vy}" width="1" height="1"/>`);
+      if (o.captures && o.captures.has(i)) {
+        parts.push(`<polygon class="capmark" points="${x + 1},${vy} ${x + 1},${vy + 0.42} ${x + 0.58},${vy}"/>`);
+      }
+      if (p) {
+        parts.push(
+          `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${x + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
+        );
+      }
+      parts.push(`</g>`);
+    }
+  }
+  if (o.labels) {
+    for (let x = 0; x < 8; x++) {
+      parts.push(`<text class="lb" x="${x + 0.93}" y="7.88" text-anchor="end">${FILES[x]}</text>`);
+    }
+    for (let y = 0; y < 8; y++) {
+      parts.push(`<text class="lb" x="0.07" y="${7 - y + 0.24}">${y + 1}</text>`);
+    }
+  }
+  return `<svg class="board ${o.cls ?? ""}" viewBox="-0.02 -0.02 8.04 8.04" role="img" aria-label="board">${parts.join("")}</svg>`;
+}

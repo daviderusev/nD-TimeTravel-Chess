@@ -1,0 +1,11 @@
+{
+  "name": "@ndchess/engine",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Pure TypeScript rules engine: nD Time Travel Chess (5D Chess with Multiverse Time Travel, 2D/4D board sets)",
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  }
+}

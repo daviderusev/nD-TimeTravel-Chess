@@ -1,0 +1,19 @@
+{
+  "name": "nD Time Travel Chess",
+  "short_name": "nD Chess",
+  "description": "5D Chess with Multiverse Time Travel in 2D — mobile, e-ink and desktop.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f7f4ef",
+  "theme_color": "#161616",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

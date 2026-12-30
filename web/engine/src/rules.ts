@@ -1,0 +1,320 @@
+/** Move generation / legality, ported from RuleSet.cs and nChessPiece.cs. */
+import { COND, PIECE_COUNT, pieceColor, pieceType, type Coord } from "./types";
+import { addCoord, coordEquals } from "./coords";
+import { enumerateSubPieces, hasCondition, type PieceDef } from "./pieces";
+import type { MultiverseLike } from "./multiverse";
+
+export interface Command {
+  pfrom: number;
+  pto: number;
+  from: Coord;
+  to: Coord;
+}
+
+export interface Move {
+  commands: Command[];
+}
+
+export interface Click {
+  playerTurn: number;
+  pieceFrom: number;
+  pieceTo: number;
+  coordFrom: Coord;
+  coordTo: Coord;
+}
+
+export interface RuleSetOptions {
+  timeIndex: number;
+  enforceTurns?: boolean;
+  enforceMoves?: boolean;
+  allowDrops?: boolean;
+  dropsIndex?: number;
+}
+
+/** Hard-coded forwards vector from PiecePallete.GetForwards(). */
+const FORWARDS = [0, 1, 0, 1, 1, 0];
+
+export class Rules {
+  constructor(
+    readonly palette: (PieceDef | null)[],
+    readonly opts: RuleSetOptions,
+  ) {}
+
+  get timeIndex(): number {
+    return this.opts.timeIndex;
+  }
+
+  getPiece(typeId: number): PieceDef | null {
+    return this.palette[typeId] ?? null;
+  }
+
+  // ---- conditions (nChessPiece.CheckConditions) ----------------------------
+
+  private passColorExclusions(piece: PieceDef, offset: number[], color: number): boolean {
+    if (piece.colorExclusions && piece.colorModifiers) {
+      for (const excl of piece.colorExclusions) {
+        if (!excl) continue;
+        for (const mod of piece.colorModifiers) {
+          if (!mod) continue;
+          const n = Math.min(offset.length, excl.length, mod.length);
+          for (let i = 0; i < n; i++) {
+            let sign = 1;
+            if (color !== 0) sign = mod[i] === 0 ? 1 : -1;
+            if (offset[i] * sign * excl[i] > 0) return false;
+          }
+        }
+      }
+    }
+    return true;
+  }
+
+  private passDirectExclusion(piece: PieceDef, offset: number[]): boolean {
+    if (piece.directExclusions) {
+      for (const excl of piece.directExclusions) {
+        if (!excl) continue;
+        const n = Math.min(offset.length, excl.length);
+        for (let i = 0; i < n; i++) {
+          if (Math.abs(offset[i]) * excl[i] > 0) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  private passGeneralExclusions(
+    piece: PieceDef,
+    pieceFrom: number,
+    pieceTo: number,
+    colorFrom: number,
+    colorTo: number,
+    isStarting: boolean,
+  ): boolean {
+    if (piece.conditions) {
+      for (const cond of piece.conditions) {
+        if (cond === COND.STARTING && !isStarting) return false;
+        if (cond === COND.ATTACKING) {
+          if (pieceTo === 0) return false;
+          if (!(colorFrom !== colorTo)) return false;
+        }
+        if (cond === COND.NONCAPTURE && !(pieceTo === 0)) return false;
+      }
+    }
+    return true;
+  }
+
+  private passOcclusion(mv: MultiverseLike, piece: PieceDef, colorFrom: number, from: Coord, to: Coord): boolean {
+    if (!piece.conditions) return true;
+    if (!hasCondition(piece, COND.NONOCCLUDED)) return true;
+    const strip = mv.getStrip(from, to, this.timeIndex);
+    let isClear = true;
+    if (strip) {
+      for (let i = 0; i < strip.length - 1; i++) {
+        const v = strip[i];
+        isClear = isClear && (v === 0 || v % PIECE_COUNT === 30) && v !== -1;
+      }
+      const last = strip[strip.length - 1];
+      const lastColor = Math.trunc(last / PIECE_COUNT);
+      if (last !== 0 && lastColor === colorFrom) isClear = false;
+    }
+    return isClear;
+  }
+
+  checkConditions(mv: MultiverseLike, piece: PieceDef | null, command: Command): boolean {
+    if (!piece) return true;
+    const from = command.from;
+    const to = command.to;
+    const isStarting = mv.isStarting(from);
+    const pieceFrom = command.pfrom;
+    const pieceTo = command.pto;
+    const colorFrom = pieceColor(pieceFrom);
+    const colorTo = pieceColor(pieceTo);
+    const n = Math.min(from.length, to.length);
+    const offset = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) offset[i] = to[i] - from[i];
+
+    if (!this.passColorExclusions(piece, offset, colorFrom)) return false;
+    if (!this.passDirectExclusion(piece, offset)) return false;
+    if (!this.passGeneralExclusions(piece, pieceFrom, pieceTo, colorFrom, colorTo, isStarting)) return false;
+    if (!this.passOcclusion(mv, piece, colorFrom, from, to)) return false;
+    return true;
+  }
+
+  // ---- per-move validation (RuleSet.IsMoveValid) ---------------------------
+
+  isMoveValid(mv: MultiverseLike, subpiece: PieceDef, from: Coord, to: Coord): boolean {
+    if (!from || !to) return false;
+    if (!mv.getBoardFromCoordinate(from) || !mv.getBoardFromCoordinate(to)) return false;
+    const pieceFrom = mv.getPieceAt(from);
+    const pieceTo = mv.getPieceAt(to);
+    const colorFrom = pieceColor(pieceFrom);
+    const colorTo = pieceColor(pieceTo);
+    const ghost = pieceType(pieceTo) === 30;
+    if (pieceTo > 0 && colorFrom === colorTo && !ghost) return false;
+    return this.checkConditions(mv, subpiece, { pfrom: pieceFrom, pto: pieceTo, from, to });
+  }
+
+  // ---- targets (RuleSet.CreateTargetCoords) --------------------------------
+
+  targets(mv: MultiverseLike, coord: Coord | null): Coord[] | null {
+    if (!mv || !coord) return null;
+    if (!mv.getBoardFromCoordinate(coord)) return null;
+    const pieceIndex = mv.getPieceAt(coord);
+    if (pieceIndex <= 0) return null;
+    const piece = this.getPiece(pieceIndex % PIECE_COUNT);
+    if (!piece) return null;
+    const subpieces = enumerateSubPieces(piece);
+    const out: Coord[] = [];
+    for (const sp of subpieces) {
+      for (const offset of sp.moves) {
+        const coordTo = addCoord(coord, offset, this.timeIndex);
+        if (this.isMoveValid(mv, sp, coord, coordTo) && mv.isInBounds(coordTo)) out.push(coordTo);
+      }
+    }
+    return out.length ? out : null;
+  }
+
+  isCoordinateInTargetCoords(mv: MultiverseLike, from: Coord, to: Coord): boolean {
+    if (!to || !from) return false;
+    const targets = this.targets(mv, from);
+    if (!targets) return false;
+    for (const t of targets) {
+      if (mv.isInBounds(t) && coordEquals(t, to)) return true;
+    }
+    return false;
+  }
+
+  // ---- check detection (RuleSet.GetCheckingCoordinates / GeneratePossibleChecking) ----
+
+  private possibleChecking(mv: MultiverseLike, coord: Coord): Coord[] | null {
+    const piece = this.getPiece(12); // CheckDetector
+    if (!piece) return null;
+    const subpieces = enumerateSubPieces(piece); // [12, QueenCapture, KnightCapture]
+    const out: Coord[] = [];
+    for (const sp of subpieces) {
+      // check pieces use the king coordinate as the origin and the candidate attacker square as target
+      for (const offset of sp.moves) {
+        const coordTo = addCoord(coord, offset, this.timeIndex);
+        if (this.isMoveValid(mv, sp, coord, coordTo)) out.push(coordTo);
+      }
+    }
+    return out.length ? out : null;
+  }
+
+  getCheckingCoordinates(mv: MultiverseLike, kingCoord: Coord | null): Coord[] | null {
+    if (!kingCoord) return null;
+    const valid = this.possibleChecking(mv, kingCoord);
+    if (!valid) return null;
+    const out: Coord[] = [];
+    for (const c of valid) {
+      if (mv.isInBounds(c) && mv.isBoardActive(c)) {
+        const piece = mv.getPieceAt(c);
+        if (piece >= 0 && this.isCoordinateInTargetCoords(mv, c, kingCoord)) out.push(c);
+      }
+    }
+    return out.length ? out : null;
+  }
+
+  /**
+   * GameInstance.IsPlayerInCheck: in a time-travel multiverse a king in check on
+   * the player's OWN board (t % 2 == player) is ignored (the player answers it
+   * with a move); a king in check on another board is a real check. On a flat
+   * board (Singularity) every check counts.
+   */
+  isPlayerInCheck(mv: MultiverseLike, player: number): boolean {
+    const royalty = mv.getRoyalty();
+    if (!royalty) return false;
+    for (const coord of royalty) {
+      const piece = mv.getPieceAt(coord);
+      if (piece !== 0 && pieceColor(piece) === player) {
+        if (this.getCheckingCoordinates(mv, coord) !== null) {
+          const ignoreBoard = mv.isPlayersBoard(coord, player) && mv.timeTravel;
+          if (!ignoreBoard) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  // ---- move construction (RuleSet.CanMakeMove and command generators) ------
+
+  canMakeMove(mv: MultiverseLike, currentPlayersTurn: number, click: Click): Move | null {
+    const { pieceFrom, pieceTo, coordFrom, coordTo } = click;
+    const enforceTurns = this.opts.enforceTurns !== false;
+    const enforceMoves = this.opts.enforceMoves !== false;
+
+    if (!mv.isPlayersBoard(coordFrom, pieceColor(pieceFrom))) return null;
+    if (!mv.isPlayersBoard(coordTo, pieceColor(pieceFrom))) return null;
+    if (!mv.isBoardActive(coordFrom)) return null;
+    if (!(pieceTo === 0 || pieceColor(pieceFrom) !== pieceColor(pieceTo))) return null;
+    if (enforceTurns && pieceColor(pieceFrom) !== currentPlayersTurn) return null;
+    if (enforceMoves && !this.isCoordinateInTargetCoords(mv, coordFrom, coordTo)) return null;
+
+    const move: Move = { commands: [{ pfrom: pieceFrom, pto: pieceTo, from: coordFrom.slice(), to: coordTo.slice() }] };
+    const enPassant = this.generateEnPassantCommand(mv, pieceFrom, pieceTo, coordFrom, coordTo);
+    if (enPassant) move.commands.push(enPassant);
+    const ghost = this.generateGhostPawnCommand(pieceFrom, coordFrom, coordTo);
+    if (ghost) move.commands.push(ghost);
+    const promotion = this.generatePromotionCommand(mv, pieceFrom, coordFrom, coordTo);
+    if (promotion) move.commands.push(promotion);
+    return move;
+  }
+
+  generateEnPassantCommand(mv: MultiverseLike, pieceFrom: number, pieceTo: number, coordFrom: Coord, coordTo: Coord): Command | null {
+    if (pieceTo % PIECE_COUNT !== 30) return null;
+    if (pieceFrom % PIECE_COUNT !== 6) return null;
+    const direction = -1 + 2 * pieceColor(pieceFrom);
+    for (let i = 0; i < coordTo.length; i++) {
+      const offset = new Array(coordTo.length).fill(0);
+      offset[i] = FORWARDS[i] * direction;
+      const target = coordTo.map((v, j) => v + offset[j]);
+      if (mv.isInBounds(target)) {
+        const pieceAt = mv.getPieceAt(target);
+        if (pieceAt % PIECE_COUNT === 6 && pieceColor(pieceAt) !== pieceColor(pieceFrom)) {
+          const color = pieceColor(pieceAt);
+          return { pfrom: 0, pto: 6 + color * PIECE_COUNT, from: target, to: target.slice() };
+        }
+      }
+    }
+    return null;
+  }
+
+  generateGhostPawnCommand(pieceIndex: number, coordFrom: Coord, coordTo: Coord): Command | null {
+    if (pieceIndex % PIECE_COUNT !== 6) return null;
+    let maxOffset = 0;
+    for (let i = 0; i < coordTo.length; i++) maxOffset = Math.max(maxOffset, Math.abs(coordTo[i] - coordFrom[i]));
+    if (maxOffset !== 2) return null;
+    const color = pieceColor(pieceIndex);
+    const average = coordFrom.map((v, i) => Math.trunc((coordTo[i] + v) / 2));
+    return { pfrom: 30 + color * PIECE_COUNT, pto: 0, from: average, to: average.slice() };
+  }
+
+  passPromotion(piece: PieceDef, boardSize: number[], coord: Coord, color: number): number {
+    if (!piece.promotionDistance || !piece.promotionPiece) return 0;
+    const pd = piece.promotionDistance[0];
+    const n = Math.min(pd.length, coord.length, boardSize.length);
+    if (color === 0) {
+      const minDistance: number[] = new Array(coord.length).fill(-1);
+      for (let i = 0; i < n; i++) minDistance[i] = pd[i] === -1 ? -1 : boardSize[i] - 1 - pd[i];
+      for (let i = 0; i < coord.length; i++) if (coord[i] < minDistance[i]) return 0;
+      return piece.promotionPiece[0];
+    }
+    const maxDistance: number[] = new Array(coord.length).fill(Number.MAX_SAFE_INTEGER);
+    for (let i = 0; i < n; i++) maxDistance[i] = pd[i] === -1 ? boardSize[i] : pd[i];
+    for (let i = 0; i < coord.length; i++) if (coord[i] > maxDistance[i]) return 0;
+    return piece.promotionPiece[0];
+  }
+
+  generatePromotionCommand(mv: MultiverseLike, pieceIndex: number, coordFrom: Coord, coordTo: Coord): Command | null {
+    const boardSize = mv.getBoardSize();
+    const piece = this.getPiece(pieceIndex % PIECE_COUNT);
+    if (!piece) return null;
+    const color = pieceColor(pieceIndex);
+    const from = this.passPromotion(piece, boardSize, coordFrom, color);
+    const to = this.passPromotion(piece, boardSize, coordTo, color);
+    const promotion = Math.max(from, to);
+    if (promotion !== 0) {
+      return { pfrom: promotion + color * PIECE_COUNT, pto: pieceIndex, from: coordTo.slice(), to: coordTo.slice() };
+    }
+    return null;
+  }
+}
