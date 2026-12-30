@@ -29,6 +29,16 @@ export const PT = {
   R_PAWN_STARTING: 28,
   R_PAWN_ATTACKING: 29,
   GHOST_PAWN: 30,
+  SHOGI_KING: 32,
+  CROSS: 33,
+  EX: 34,
+  S_ROOK: 35,
+  S_BISHOP: 36,
+  GOLD: 37,
+  SILVER: 38,
+  S_KNIGHT: 39,
+  LANCE: 40,
+  S_PAWN: 41,
 } as const;
 
 /** Move conditions (nChessPiece.CONDITION_*). */

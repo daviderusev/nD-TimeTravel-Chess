@@ -78,7 +78,7 @@ function stripCore(
   const n = Math.min(from.length, to.length);
   const offset: number[] = new Array(n).fill(0);
   for (let i = 0; i < n; i++) offset[i] = to[i] - from[i];
-  if (timeIndex < offset.length) offset[timeIndex] = Math.trunc(offset[timeIndex] / 2);
+  if (timeIndex >= 0 && timeIndex < offset.length) offset[timeIndex] = Math.trunc(offset[timeIndex] / 2);
   const mx = Math.max(...offset);
   const mn = Math.min(...offset);
   const maxAbs = Math.abs(mx > -mn ? mx : mn);
@@ -94,7 +94,7 @@ function stripCore(
   const steps = gcf;
   const strip: number[] = new Array(steps).fill(0);
   const sentinel = from.slice();
-  if (timeIndex < offset.length) offset[timeIndex] *= 2;
+  if (timeIndex >= 0 && timeIndex < offset.length) offset[timeIndex] *= 2;
   for (let i = 0; i < steps; i++) {
     for (let j = 0; j < offset.length; j++) sentinel[j] = from[j] + offset[j] * (i + 1);
     if (hasBoardAt(from)) strip[i] = getPieceAt(sentinel);
@@ -618,7 +618,9 @@ export class Singularity implements MultiverseLike {
   }
 
   getStrip(from: Coord, to: Coord, timeIndex: number): number[] | null {
-    return stripCore((c) => this.getPieceAt(c), () => true, from, to, timeIndex);
+    // Singularity.cs GetStrip ignores time_index (no halving of the time axis);
+    // only MVTime.cs GetStrip applies it.
+    return stripCore((c) => this.getPieceAt(c), () => true, from, to, -1);
   }
 
   getRoyalty(): Coord[] | null {

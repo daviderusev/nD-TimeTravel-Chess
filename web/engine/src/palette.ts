@@ -189,6 +189,65 @@ export function buildWesternPalette(dims: Dims, opts: PaletteOptions): (PieceDef
 
   const GhostPawn = newPiece("Ghost Pawn", PT.GHOST_PAWN, D);
 
+  // Shogi pieces, ported from Western.cs (ids 32..41 were missing entirely).
+  // Their colour vectors are the literal length-4 arrays used in Western.cs.
+  const sKing = newPiece("Shogi King", PT.SHOGI_KING, D);
+  setAgonals(sKing, all);
+  setRange(sKing, 1);
+  if (useFL) setMutualExclusions(sKing, forwardLateralRule);
+
+  const Cross = newPiece("Cross", PT.CROSS, D);
+  setAgonals(Cross, [1]);
+  setRange(Cross, 1);
+  if (useFL) setMutualExclusions(Cross, forwardLateralRule);
+
+  const Ex = newPiece("Ex", PT.EX, D);
+  setAgonals(Ex, [2]);
+  setRange(Ex, 1);
+  if (useFL) setMutualExclusions(Ex, forwardLateralRule);
+
+  const sRook = newPiece("sRook", PT.S_ROOK, D);
+  setAgonals(sRook, [1]);
+  setConditions(sRook, [4]);
+
+  const sBishop = newPiece("sBishop", PT.S_BISHOP, D);
+  setAgonals(sBishop, [2]);
+  setConditions(sBishop, [4]);
+  if (useFL) setMutualExclusions(sBishop, forwardLateralRule);
+
+  const Gold = newPiece("Gold", PT.GOLD, D);
+  setAgonals(Gold, [2]);
+  setRange(Gold, 1);
+  addColorModifier(Gold, [0, 1, 0, 1]);
+  addColorExclusion(Gold, [0, -1, 0, -1]);
+  Gold.subpieces = [Cross];
+  if (useFL) setMutualExclusions(Gold, forwardLateralRule);
+
+  const Silver = newPiece("Silver", PT.SILVER, D);
+  setAgonals(Silver, [1]);
+  setRange(Silver, 1);
+  addDirectExclusion(Silver, [1, 0, 1, 0]);
+  addColorModifier(Silver, [0, 1, 0, 1]);
+  addColorExclusion(Silver, [0, -1, 0, -1]);
+  Silver.subpieces = [Ex];
+  if (useFL) setMutualExclusions(Silver, forwardLateralRule);
+
+  const sKnight = newPiece("sKnight", PT.S_KNIGHT, D);
+
+  const Lance = newPiece("sLance", PT.LANCE, D);
+  setAgonals(Lance, [1]);
+  addColorModifier(Lance, [0, 1, 0, 1]);
+  addColorExclusion(Lance, [0, -1, 0, -1]);
+  addDirectExclusion(Lance, [1, 0, 1, 0]);
+  setConditions(Lance, [4]);
+
+  const sPawn = newPiece("sPawn", PT.S_PAWN, D);
+  setAgonals(sPawn, [1]);
+  setRange(sPawn, 1);
+  addColorModifier(sPawn, [0, 1, 0, 1]);
+  addColorExclusion(sPawn, [0, -1, 0, -1]);
+  addDirectExclusion(sPawn, [1, 0, 1, 0]);
+
   const palette: (PieceDef | null)[] = new Array(64).fill(null);
   const assign = (p: PieceDef): void => {
     palette[p.id] = p;
@@ -213,6 +272,16 @@ export function buildWesternPalette(dims: Dims, opts: PaletteOptions): (PieceDef
   assign(rPawnAttacking);
   assign(PawnNonStart);
   assign(GhostPawn);
+  assign(sKing);
+  assign(Cross);
+  assign(Ex);
+  assign(sRook);
+  assign(sBishop);
+  assign(Gold);
+  assign(Silver);
+  assign(sKnight);
+  assign(Lance);
+  assign(sPawn);
 
   // generate offsets for every assigned piece (recursion reaches subpieces too)
   for (const p of palette) if (p) generatePieceMoves(p, dims);
