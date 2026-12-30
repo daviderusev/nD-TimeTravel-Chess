@@ -188,7 +188,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); fle
   .center, .side { min-width: 0; }
 }
 
-.selhint { align-self: center; min-height: 20px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: center; }
+.selhint { display: flex; align-items: center; gap: 8px; align-self: stretch; min-height: 20px; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: left; }
+.selhint .chipbtn { margin-left: auto; flex: 0 0 auto; height: 24px; font-size: 12px; }
 .targets { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; align-items: center; }
 .tbtn { height: 28px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
@@ -258,6 +259,22 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); fle
 /* --- multiverse camera: pan container + zoom-width inner grid --- */
 .mvpan { overflow: auto; flex: 1 1 auto; min-height: 0; display: flex; border: 1px solid var(--line); border-radius: var(--r); background: var(--panel-2); touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
 .mvzoom { margin: auto; flex: 0 0 auto; }
+/* pane wrapper: hosts the camera overlay chips; fitted = hugs the grid, zoomed = fills */
+.panwrap { position: relative; display: flex; flex: 1 1 auto; min-height: 0; }
+.camchips { position: absolute; top: 8px; right: 8px; z-index: 20; display: flex; gap: 6px; }
+.camchips button { height: 32px; min-width: 44px; padding: 0 10px; background: color-mix(in srgb, var(--panel) 78%, transparent); }
+.presentchip { position: absolute; left: 8px; bottom: 8px; z-index: 20; height: 32px; padding: 0 12px; background: color-mix(in srgb, var(--panel) 78%, transparent); border-color: var(--present); color: var(--present); font-weight: 700; }
+/* narrow top-bar menu (desktop keeps the inline tools) */
+.topmenu { display: none; position: relative; }
+.menubtn { list-style: none; cursor: pointer; width: 38px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--chrome-line); border-radius: var(--r-s); background: var(--chrome-field); color: var(--chrome-fg); font-size: 17px; line-height: 1; }
+.menubtn::-webkit-details-marker { display: none; }
+.menupop { position: absolute; top: calc(100% + 6px); right: 0; z-index: 70; min-width: 196px; display: flex; flex-direction: column; gap: 6px; padding: 10px; background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: var(--r); box-shadow: 0 8px 24px rgba(0,0,0,.18); }
+.menupop button { justify-content: flex-start; }
+.menupop .helppop { right: auto; left: 0; }
+/* move-list panel: header row with the Map toggle chip; map opens in place */
+.panelhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.mapchip { height: 26px; font-size: 12px; text-transform: none; letter-spacing: 0; }
+.mobmap { display: none; }
 .mvpan .board { touch-action: pan-x pan-y; }
 .mvpan .board.focus.dragging { touch-action: none; }
 .mvcell.tgtboard { outline: 3px solid var(--present); outline-offset: 1px; }
@@ -382,6 +399,22 @@ details.panel > summary { cursor: pointer; margin-bottom: 8px; font-size: 11px; 
   .mapfold .mmhead { width: 18px; }
   .mapfold .mmlbl { min-width: 26px; font-size: 10px; }
 }
+/* --- narrow layout (<=1023px): one-row top bar, hugging grid pane, no dead chrome --- */
+@media (max-width: 1023px) {
+  .top { height: 44px; flex-wrap: nowrap; overflow: visible; padding: 0 8px; }
+  .top .topsp, .top .tools, .top .help, .top > button[data-act="new"] { display: none; }
+  .topmenu { display: inline-flex; }
+  .top select { flex: 1 1 auto; min-width: 0; }
+  .panwrap { flex: 0 1 auto; }
+  .panwrap.zoomed { flex: 1 1 auto; }
+  main { grid-template-rows: auto minmax(0, 1fr); }
+  .side { max-height: none; overflow: visible; min-height: 0; }
+  .side > .box.panel { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .moves { flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto; }
+  .mobmap.open { display: block; margin-top: 8px; }
+  .actionbar { padding: 4px; margin-top: 8px; }
+}
+@media (min-width: 1024px) { .mapchip { display: none; } }
 body.eink .rchip.need, body.eink .mmcell.need { background: #000; }
 body.eink .checkbang { background: #fff; color: #000; border: 2px solid #000; }
 

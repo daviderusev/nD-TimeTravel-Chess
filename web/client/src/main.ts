@@ -43,6 +43,7 @@ interface View {
   reachOnly: boolean; // dim every board the selected piece cannot reach
   checkPeek: string | null; // "m,t" whose check highlight a clicked "!" badge pins
   autoFlip: boolean; // orient boards to the side to move; manual Flip turns it off
+  mapOpen?: boolean; // narrow layout: board map opened in place under the move list
 }
 let overState: ReturnType<Game["gameOver"]> = null;
 
@@ -678,8 +679,7 @@ function railsHtml(): string {
       return `<button class="${cls}" data-board="${m},${maxT(m)}" title="Go to ${boardName(m, maxT(m))} (present of L${m})">L${m > 0 ? "+" : ""}${m}${n ? ` · ${n}` : ""}</button>`;
     })
     .join("");
-  const toggle = reachableBoards() ? `<div class="rail"><span class="rail-lbl">Filter</span><button data-act="reach" class="${view.reachOnly ? "on" : ""}" title="Dim every board this piece cannot reach">Reachable only</button></div>` : "";
-  return `<div class="rails"><div class="rail lrail"><span class="rail-lbl">Timelines</span>${lchips}</div>${toggle}</div>`;
+  return `<div class="rails"><div class="rail lrail"><span class="rail-lbl">Timelines</span>${lchips}</div></div>`;
 }
 
 /** Minimap: the whole multiverse as one compact T×L grid (5DC OL / net view);
@@ -818,7 +818,18 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
 function applyCamera(): void {
   const pan = document.querySelector(".mvpan") as HTMLElement | null;
   if (!pan) return;
-  if (pan.clientWidth) { paneW = pan.clientWidth; paneH = pan.clientHeight; }
+  if (pan.clientWidth) paneW = pan.clientWidth;
+  // Height budget for the fit = the centre column minus its other rows
+  // (selection line, targets). Measuring the pane itself would feed back:
+  // on narrow screens the fitted pane hugs the grid, so its height is the
+  // grid's height, and the next fit would shrink to match, forever.
+  const center = pan.parentElement?.parentElement as HTMLElement | null;
+  if (center) {
+    let used = 0;
+    for (const ch of Array.from(center.children)) if (ch !== pan.parentElement) used += (ch as HTMLElement).offsetHeight + 8;
+    const avail = center.clientHeight - used;
+    if (avail > 120) paneH = avail;
+  } else if (pan.clientHeight) paneH = pan.clientHeight;
   const zoomEl = pan.querySelector(".mvzoom") as HTMLElement | null;
   const cell = pan.querySelector(`[data-mvcell="${view.m},${view.t}"]`) as HTMLElement | null;
   const cmd = view.camCmd;
@@ -851,6 +862,15 @@ function applyCamera(): void {
   sizeZoomEl(zoomEl); // wrapper is always exactly the grid's size: no dead space
   lastFocusKey = `${view.m},${view.t}`;
   view.camX = pan.scrollLeft; view.camY = pan.scrollTop;
+  // Present chip: shown only while the Present board is off-screen.
+  const chip = document.getElementById("presentchip");
+  if (chip) {
+    const pb = game.pendingBoards(game.currentPlayer)[0] ?? { m: view.m, t: view.t };
+    const cellEl = pan.querySelector(`[data-mvcell="${pb.m},${pb.t}"]`) as HTMLElement | null;
+    let off = false;
+    if (cellEl) { const pr = pan.getBoundingClientRect(); const cr = cellEl.getBoundingClientRect(); off = cr.left < pr.left - 4 || cr.right > pr.right + 4 || cr.top < pr.top - 4 || cr.bottom > pr.bottom + 4; }
+    chip.style.display = off ? "" : "none";
+  }
 }
 
 function render(): void {
@@ -932,7 +952,7 @@ function render(): void {
   }).length;
   const jumpCount = view.targets.length - hereCount;
   const selHintHtml = view.selected
-    ? `<div class="selhint">${esc(selectedLabel())} · ${view.targets.length} target${view.targets.length === 1 ? "" : "s"} marked on their own boards</div>`
+    ? `<div class="selhint"><span>${esc(selectedLabel())} · ${view.targets.length} target${view.targets.length === 1 ? "" : "s"} marked on their own boards</span>${reachableBoards() ? `<button data-act="reach" class="chipbtn${view.reachOnly ? " on" : ""}" title="Dim every board this piece cannot reach">Reachable only</button>` : ""}</div>`
     : "";
   const targetHtml = view.targets
     .map((k, i) => ({ i, c: k.split(",").map(Number) }))
@@ -987,25 +1007,24 @@ function render(): void {
     <button data-act="flip" class="ghost ${view.flipped ? "on" : ""}" title="Flip board (f) — a manual flip turns auto-flip off">Flip${view.autoFlip ? " · auto" : ""}</button>
     <button data-act="eink" class="ghost ${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
     </span>
+    <details class="topmenu"><summary class="menubtn" title="Menu" aria-label="Menu">⋯</summary><div class="menupop"><button data-act="new">New game</button><button data-act="flip" class="${view.flipped ? "on" : ""}">Flip${view.autoFlip ? " · auto" : ""}</button><button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>${legendHelpHtml()}</div></details>
     ${legendHelpHtml()}
   </header>
   <div class="status turnbar ${g.currentPlayer ? "b" : "w"}" role="status">${status}${turnActions}${queue}</div>
   ${bannerHtml}
   <main${mvMode ? ' class="mvmain"' : ""}>
     <section class="center">
-      ${mvMode ? `<div class="mvpan" id="mvpan"><div class="mvzoom" style="--cell:${cellPx()}px;width:${gridWPx()}px">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
+      ${mvMode ? `<div class="panwrap${view.camBoard ? " zoomed" : ""}"><div class="mvpan" id="mvpan"><div class="mvzoom" style="--cell:${cellPx()}px;width:${gridWPx()}px">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div><div class="camchips"><button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button></div><button class="presentchip" id="presentchip" data-act="present" style="display:none" title="Go to the present board">Present ⤓</button></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
-      ${railsHtml()}<details class="box panel only-mobile mapfold"><summary>Board map</summary>${minimapHtml()}</details>
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
     <aside class="side">
-      <details class="box panel"><summary>Moves</summary><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div>${selCaptionHtml}</details>
+      <div class="box panel movespanel"><div class="panelhead"><span>Moves</span>${tt ? `<button data-act="map" class="mapchip${view.mapOpen ? " on" : ""}">Map</button>` : ""}</div><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div>${selCaptionHtml}${tt && view.mapOpen ? `<div class="mobmap open">${minimapHtml()}</div>` : ""}</div>
       ${tt ? `<div class="box mapbox only-desktop"><h2>Board map</h2>${minimapHtml()}</div>` : ""}
     </aside>
   </main>
-  <nav class="actionbar" aria-label="Turn actions">${tt ? `<button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button>` : ""}<button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>${tt ? `<button data-act="zoom">${view.camBoard ? "Fit all" : "Zoom board"}</button>` : ""}${canSubmit ? `<button class="primary" data-act="submit">End turn</button>` : ""}</nav>`;
+  <nav class="actionbar" aria-label="Turn actions">${canSubmit ? `<button class="primary" data-act="submit">End turn</button>` : tt ? `<button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button>` : ""}<button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>${tt ? `<button data-act="zoom">${view.camBoard ? "Fit all" : "Zoom board"}</button>` : ""}</nav>`;
   if (mvMode) { drawMvArrows(checkAtk); applyCamera(); }
-  if (window.innerWidth >= 1024) document.querySelectorAll("details.panel").forEach((d) => { (d as HTMLDetailsElement).open = true; });
 }
 
 // ---------------------------------------------------------------- events
@@ -1051,6 +1070,7 @@ function handleAct(act: string): void {
   else if (act === "eink") view.eink = !view.eink;
   else if (act === "flip") { view.autoFlip = false; view.flipped = !view.flipped; }
   else if (act === "reach") view.reachOnly = !view.reachOnly;
+  else if (act === "map") view.mapOpen = !view.mapOpen;
   else if (act === "fit") { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; }
   else if (act === "zoom") { if (view.camBoard === `${view.m},${view.t}`) { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; } else { view.camBoard = `${view.m},${view.t}`; view.camCmd = "zoom"; } }
   else if (act === "zoomin") { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(12, view.camZoom * 1.25); view.camCmd = "scroll"; }
