@@ -1,6 +1,6 @@
 /** Human-readable move notation (ours; compact and unambiguous for 5D/TT play). */
 import { PIECE_COUNT, pieceColor, pieceType } from "./types";
-import type { Command, Move } from "./rules";
+import { mainCommand, type Command, type Move } from "./rules";
 
 const FILES = "abcdefgh";
 const RANKS = "12345678";
@@ -84,11 +84,13 @@ export function commandText(cmd: Command): string {
 
 /**
  * Full text for a move: main command plus suffixes for the generated commands
- * (promotion =Q, en passant, ghost pawn).
+ * (promotion =Q, en passant, ghost pawn). Castling reads O-O / O-O-O via
+ * mainCommand (the king command, not the rook command stored first).
  */
 export function moveText(move: Move): string {
-  const [main, ...extra] = move.commands;
-  if (!main) return "(empty)";
+  if (!move.commands.length) return "(empty)";
+  const main = mainCommand(move);
+  const extra = move.commands.filter((c) => c !== main);
   // Ghost-pawn commands are deliberately ignored: no "gh@e3" in SAN.
   return algebraic(main, extra);
 }

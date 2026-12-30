@@ -32,8 +32,9 @@ Status key: **implemented** (code does this) · **partial** (partly / untested) 
 
 ## Top gaps, in the order they will be implemented
 
-1. **Castling** (rows K1–K6) — completely missing; the king's range is 1,
-   so the defining 2-square move cannot even be expressed.
+1. ~~**Castling** (rows K1–K6)~~ — DONE (step 2): generator in rules.ts,
+   rights from the per-node change counters, 5DFEN `+` carries moved
+   state; tests in castling.test.ts.
 2. **Doubled-time quirk** (row G3) — `addCoord` applies the time
    component twice; the researched game treats T as a normal axis.
    Keeping it is a deliberate Unity-parity decision the owner must make.
@@ -102,12 +103,12 @@ Status key: **implemented** (code does this) · **partial** (partly / untested) 
 
 | # | Rule | Source | Status | Test |
 | --- | --- | --- | --- | --- |
-| K1 | Castling exists and is SPATIAL ONLY: "permitted but not generalized across turns and timelines" — king moves 2 squares toward a rook on the same board, rook jumps to the square the king traversed. | Wikipedia; Fandom Pieces | **missing** — king range is 1, no castle move generation, no rook hop. notation.ts even formats O-O/O-O-O for a 2-square king move that can never be generated. | no test |
-| K2 | Neither the king nor the chosen rook may have moved before (moved-state is tracked per piece). | Fandom; standard chess conditions via Wikipedia footnote ("all usual castling conditions") | **missing** — the engine tracks per-square change counters (isStarting) but no castling rights are derived from them. | no test |
-| K3 | Squares between king and rook must be vacant. | standard conditions (Wikipedia footnote) | **missing** | no test |
-| K4 | The prohibition on castling out of / through check is NOT generalized: castling is impossible only if the king is (physically) in check or the traversed square is (physically) in check — attacks counted from pieces on the castle board itself; a temporal attacker on another board does not by itself prohibit castling. | Wikipedia ("nor is the prohibition of castling out of or through check [generalized]"); Fandom ("(physically) in check"); Steam discussion (intended behaviour: prevented if attacked "by a piece on the castle board") | **missing** (nothing to prohibit yet); the exact scope of "(physically)" is the one wording to re-verify against the game before coding K4. | no test |
-| K5 | Variant relaxation: if all usual conditions are met, a king may castle with a same-colour rook on the same rank at least 2 squares away, even if that rook is not in a corner and the pieces are not on the player's first rank; this overrules the usual ban on moving onto a square occupied by your own piece (the rook's origin is vacated by the hop). | Wikipedia footnote [a] | **missing** | no test |
-| K6 | Notation: O-O (kingside) / O-O-O (queenside), letter O not digit 0; 5DPGN has no castle token in the sources read (records the king move) — flag for the notation step. | Fandom Pieces | partial — in-app notation.ts formats O-O/O-O-O (dead code until K1); 5DPGN behaviour unverified. | no test |
+| K1 | Castling exists and is SPATIAL ONLY: "permitted but not generalized across turns and timelines" — king moves 2 squares toward a rook on the same board, rook jumps to the square the king traversed. | Wikipedia; Fandom Pieces | implemented — castleSide/generateCastlingCommand in rules.ts; the Move stores the rook command first (applied first, so it vacates the king's landing square in the K5 distance-2 case), the king command second; mainCommand() identifies the king command for notation. | castling.test.ts (O-O, O-O-O, flat) |
+| K2 | Neither the king nor the chosen rook may have moved before (moved-state is tracked per piece). | Fandom; standard chess conditions via Wikipedia footnote ("all usual castling conditions") | implemented — rights derive from the per-node change counters (isStarting on both squares), the same state pawn double-steps use; serialize format unchanged (loadHistory replays moves and rebuilds the counters); 5DFEN carries the state with the community `+` suffix (see N3). | castling.test.ts (king moved, rook moved, 5DFEN rights) |
+| K3 | Squares between king and rook must be vacant. | standard conditions (Wikipedia footnote) | implemented — the rank scan stops at the first piece; anything that is not the castle rook blocks that side. | castling.test.ts (blocked by bishop) |
+| K4 | The prohibition on castling out of / through check is NOT generalized: castling is impossible only if the king is (physically) in check or the traversed square is (physically) in check — attacks counted from pieces on the castle board itself; a temporal attacker on another board does not by itself prohibit castling. | Wikipedia ("nor is the prohibition of castling out of or through check [generalized]"); Fandom ("(physically) in check"); Steam discussion (intended behaviour: prevented if attacked "by a piece on the castle board") | implemented — isAttackedOnBoard counts only attackers sitting on the castle board (pawn captures tested analytically); a pass-test (temporal) check does NOT block castling. | castling.test.ts (in check on board, through-check, temporal-allowed) |
+| K5 | Variant relaxation: if all usual conditions are met, a king may castle with a same-colour rook on the same rank at least 2 squares away, even if that rook is not in a corner and the pieces are not on the player's first rank; this overrules the usual ban on moving onto a square occupied by your own piece (the rook's origin is vacated by the hop). | Wikipedia footnote [a] | implemented — the rank scan accepts the first same-colour rook at distance ≥ 2 on any rank; canMakeMove tries castling before the own-colour destination guard so the distance-2 case (destination = the rook's square) is reachable. | castling.test.ts (rook on b1, rook exactly 2 away) |
+| K6 | Notation: O-O (kingside) / O-O-O (queenside), letter O not digit 0; 5DPGN has no castle token in the sources read (records the king move) — flag for the notation step. | Fandom Pieces | implemented — notation.ts renders O-O/O-O-O from the king command via mainCommand(); 5DPGN records the king move (e.g. `(0T0)Kg1~`, no capture flag even in the distance-2 case). +/# suffixes remain a turn-level concern for step N1 — in-app notation has never carried them for any move. | castling.test.ts (notation, 5DPGN token) |
 
 ### Branching, timelines and the Present
 
@@ -157,13 +158,12 @@ Status key: **implemented** (code does this) · **partial** (partly / untested) 
 | --- | --- | --- | --- | --- |
 | N1 | 5DPGN grammar (Shad Amethyst / adri326 5dchess-notation): `(LT)` board refs, `>` jump to latest, `>>` branch, `x` capture, `=Q` promotion, suffixes `+` check, `#` mate, `*` softmate, `~` Present move. | adri326/5dchess-notation (via 5d-chess-js docs) | partial — parser/formatter round-trip the grammar, and submoveTo5DPGN fills board/piece/jump/capture/promotion/Present, but check suffixes are always "" (they belong to the completed turn and are never computed). | notation5d.test.ts (research examples verbatim) |
 | N2 | 5DFEN: one `(LT)`-prefixed group per live board, rows top-down, `:w`/`:b` trailer; letters incl. S princess, Y royal queen, C common king, W brawn. | 5dchess-notation fen.ebnf (referenced); research | partial — implemented for our letters, but W (brawn) is missing both ways (see P5) and two dialects exist: adri326's bracketed board strings vs the `(LT)` group form we emit; interop is asserted only against our own round-trip. | notation5d.test.ts |
-| N3 | 5DFEN carries no moved-state: after import, castling rights and pawn double-step rights are as if freshly set up. | notation5d.ts header (documented limitation) | implemented as documented — becomes a real defect once castling (K2) lands; revisit then. | notation5d.test.ts |
+| N3 | 5DFEN carries no moved-state: after import, castling rights and pawn double-step rights are as if freshly set up. | notation5d.ts header (documented limitation) | superseded in step 2 — moved state is carried by the community `+` suffix on piece letters (export from change counters, import restores them); FENs without `+` still parse and mean "unmoved". | castling.test.ts (5DFEN rights, round trip); notation5d.test.ts |
 | N4 | In-app notation (notation.ts) is ours, not a standard; it must not drift from 5DPGN on shared concepts (board tags, O-O). | in-repo | partial — board tags agree (m·t vs LT is a display choice); O-O formatting exists (K6). | notation_serialize tests |
 
 ## Implementation order (step 2+)
 
-1. Castling K1–K6 (engine move generation + rights from change counters +
-   physical-check prohibition + tests named castling-*).
+1. ~~Castling K1–K6~~ — DONE in step 2 (castling.test.ts).
 2. Owner decision on G3 (doubled time), then either the fix + test
    rewrite or a documented waiver in this file.
 3. C4 empirical ruling (inactive-timeline attackers) against Kairos /

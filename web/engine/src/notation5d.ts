@@ -16,7 +16,10 @@
  *    (0T0)rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR:w
  *  5DFEN carries no per-piece moved state, so after an import every piece
  *  counts as unmoved (pawn double steps / castling rights are as if the
- *  position had just been set up) — the same limitation FEN has.
+ *  position had just been set up) — the same limitation FEN has. Moved
+ *  state IS carried by the community `+` suffix on a piece letter (the
+ *  encoding 5d-chess-js documents): export appends it from the node's
+ *  change counters, import restores the counters via loadNodes.
  *
  *  5DPGN: `<n>. <white sub-moves> / <black sub-moves>` per turn. A sub-move
  *  is `(LT)` + piece letter (none for pawns) + destination square; a move to
@@ -31,7 +34,7 @@
 import { createGame, type Game } from "./game";
 import { squareName } from "./notation";
 import { PT, pieceColor, pieceType } from "./types";
-import type { Move } from "./rules";
+import { mainCommand, type Move } from "./rules";
 
 const TYPE_TO_LETTER: Record<number, string> = {
   1: "K", 2: "Q", 3: "B", 4: "N", 5: "R", 6: "P", 7: "U", 8: "D", 9: "S",
@@ -53,6 +56,8 @@ export interface FenBoard {
   m: number;
   t: number;
   pieces: number[];
+  /** per-square moved flags (the 5DFEN `+` suffix), parallel to pieces */
+  moved?: boolean[];
 }
 
 export interface FenPosition {
@@ -63,7 +68,7 @@ export interface FenPosition {
   timeTravel: boolean;
 }
 
-function boardRows(pieces: ArrayLike<number>, dx: number, dy: number): string {
+function boardRows(pieces: ArrayLike<number>, dx: number, dy: number, changes?: ArrayLike<number>): string {
   const rows: string[] = [];
   for (let r = 0; r < dy; r++) {
     const y = dy - 1 - r;
@@ -80,6 +85,7 @@ function boardRows(pieces: ArrayLike<number>, dx: number, dy: number): string {
       if (!letter) throw new Error(`5DFEN: no letter for piece type ${type}`);
       if (empty) { row += String(empty); empty = 0; }
       row += pieceColor(p) === 0 ? letter : letter.toLowerCase();
+      if (changes && (changes[x + dx * y] ?? 0) > 0) row += "+"; // the piece has moved
     }
     if (empty) row += String(empty);
     rows.push(row);
@@ -91,45 +97,51 @@ export function gameTo5DFEN(game: Game): string {
   const dx = game.dims[0] || 8;
   const dy = game.dims[1] || 8;
   const parts = game.mv.allNodes().map((node) => {
-    const rows = boardRows(node.pieces, dx, dy);
+    const rows = boardRows(node.pieces, dx, dy, node.changes);
     return game.isTimeTravel ? `(${node.m}T${node.t})${rows}` : rows;
   });
   return parts.join(" ") + (game.currentPlayer === 0 ? ":w" : ":b");
 }
 
-function parseRows(text: string, dxIn: number | null, dyIn: number | null): { pieces: number[]; dx: number; dy: number } {
+function parseRows(text: string, dxIn: number | null, dyIn: number | null): { pieces: number[]; dx: number; dy: number; moved: boolean[] } {
   const rows = text.split("/");
   const dy = rows.length;
   if (dyIn !== null && dy !== dyIn) throw new Error(`5DFEN: board has ${dy} rows, expected ${dyIn}`);
   let dx = dxIn;
   const grid: number[][] = [];
+  const gridMoved: boolean[][] = [];
   for (const row of rows) {
     const cells: number[] = [];
+    const movedCells: boolean[] = [];
     let i = 0;
     while (i < row.length) {
       const ch = row[i];
       if (ch >= "0" && ch <= "9") {
         let n = 0;
         while (i < row.length && row[i] >= "0" && row[i] <= "9") { n = n * 10 + Number(row[i]); i++; }
-        for (let k = 0; k < n; k++) cells.push(0);
+        for (let k = 0; k < n; k++) { cells.push(0); movedCells.push(false); }
         continue;
       }
       const type = LETTER_TO_TYPE[ch.toUpperCase()];
       if (!type) throw new Error(`5DFEN: unknown piece letter '${ch}'`);
       cells.push((ch === ch.toLowerCase() ? 1 : 0) * 64 + type);
+      movedCells.push(false);
       i++;
+      if (row[i] === "+") { movedCells[movedCells.length - 1] = true; i++; } // `+`: the piece has moved
     }
     if (dx === null) dx = cells.length;
     if (cells.length !== dx) throw new Error(`5DFEN: row '${row}' has width ${cells.length}, expected ${dx}`);
     grid.push(cells);
+    gridMoved.push(movedCells);
   }
   if (dx === null || dx === 0) throw new Error("5DFEN: empty board");
   const pieces = new Array(dx * dy).fill(0);
+  const moved = new Array(dx * dy).fill(false);
   for (let r = 0; r < dy; r++) {
     const y = dy - 1 - r;
-    for (let x = 0; x < dx; x++) pieces[x + dx * y] = grid[r][x];
+    for (let x = 0; x < dx; x++) { pieces[x + dx * y] = grid[r][x]; moved[x + dx * y] = gridMoved[r][x]; }
   }
-  return { pieces, dx, dy };
+  return { pieces, dx, dy, moved };
 }
 
 export function parse5DFEN(text: string): FenPosition {
@@ -157,7 +169,7 @@ export function parse5DFEN(text: string): FenPosition {
     const parsed = parseRows(rest, dx, dy);
     dx = parsed.dx;
     dy = parsed.dy;
-    boards.push({ m: bm, t: bt, pieces: parsed.pieces });
+    boards.push({ m: bm, t: bt, pieces: parsed.pieces, moved: parsed.moved });
   }
   return { boards, activePlayer, dx: dx!, dy: dy!, timeTravel };
 }
@@ -263,7 +275,7 @@ export function format5DPGN(turns: PgnTurn[]): string {
  * property of the completed turn, not of the single sub-move.
  */
 export function submoveTo5DPGN(game: Game, move: Move): PgnSubMove {
-  const main = move.commands[0];
+  const main = mainCommand(move);
   if (!main) throw new Error("5DPGN: empty move");
   const type = pieceType(main.pfrom);
   const piece = PAWN_TYPES.has(type) ? "" : TYPE_TO_LETTER[type];
@@ -274,14 +286,16 @@ export function submoveTo5DPGN(game: Game, move: Move): PgnSubMove {
   const t = from[3] ?? 0;
   const dl = to[2] ?? 0;
   const dt = to[3] ?? 0;
+  const isCastle = type === PT.KING && from[1] === to[1] && Math.abs(to[0] - from[0]) === 2 && from.slice(2).join(",") === to.slice(2).join(",");
   const out: PgnSubMove = {
     board: { l, t },
     piece,
     dest: squareName(to[0], to[1]),
     jump: "",
     capture:
-      (main.pto !== 0 && pieceType(main.pto) !== PT.GHOST_PAWN) ||
-      move.commands.some((c) => c.pfrom === 0 && pieceType(c.pto) === PT.PAWN),
+      !isCastle &&
+      ((main.pto !== 0 && pieceType(main.pto) !== PT.GHOST_PAWN) ||
+        move.commands.some((c) => c.pfrom === 0 && pieceType(c.pto) === PT.PAWN)),
     check: "",
     present: game.pendingBoards(pieceColor(main.pfrom)).some((b) => b.m === l && b.t === t),
   };

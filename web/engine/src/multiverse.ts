@@ -65,7 +65,7 @@ export interface MultiverseLike {
   getStrip(from: Coord, to: Coord, timeIndex: number): number[] | null;
   getRoyalty(): Coord[] | null;
   applyMove(commands: MoveCommand[]): void;
-  loadNodes(boards: Array<{ m: number; t: number; pieces: ArrayLike<number> }>): void;
+  loadNodes(boards: Array<{ m: number; t: number; pieces: ArrayLike<number>; moved?: ArrayLike<unknown> }>): void;
   snapshot(): unknown;
   restore(snap: unknown): void;
 }
@@ -218,7 +218,7 @@ export class MVTime implements MultiverseLike {
   }
 
   /** Replace the whole multiverse (5DFEN import): nodes + timeline extents. */
-  loadNodes(boards: Array<{ m: number; t: number; pieces: ArrayLike<number> }>): void {
+  loadNodes(boards: Array<{ m: number; t: number; pieces: ArrayLike<number>; moved?: ArrayLike<unknown> }>): void {
     const size = this.spatialDims.reduce((a, b) => a * b, 1);
     this.nodes = new Map();
     this.timelineMaxT = new Map();
@@ -226,7 +226,9 @@ export class MVTime implements MultiverseLike {
     const idx = (mm: number) => (mm < 0 ? Math.abs(mm) * 2 - 1 : Math.abs(mm) * 2);
     const sorted = boards.slice().sort((a, b) => idx(a.m) - idx(b.m) || a.t - b.t);
     for (const b of sorted) {
-      const node: MVNodeState = { m: b.m, t: b.t, pieces: Int32Array.from(b.pieces), changes: new Int32Array(size) };
+      const changes = new Int32Array(size);
+      if (b.moved) for (let i = 0; i < size; i++) if (b.moved[i]) changes[i] = 1; // 5DFEN `+`: the piece has moved
+      const node: MVNodeState = { m: b.m, t: b.t, pieces: Int32Array.from(b.pieces), changes };
       this.setNode(node);
       this.gameStack.push(node);
     }
@@ -556,8 +558,12 @@ export class Singularity implements MultiverseLike {
     this.root = { m: 0, t: 0, pieces, changes: new Int32Array(size) };
   }
 
-  loadNodes(boards: Array<{ m: number; t: number; pieces: ArrayLike<number> }>): void {
-    if (boards.length) this.initializeMultiverse(Array.from(boards[0].pieces));
+  loadNodes(boards: Array<{ m: number; t: number; pieces: ArrayLike<number>; moved?: ArrayLike<unknown> }>): void {
+    if (boards.length) {
+      this.initializeMultiverse(Array.from(boards[0].pieces));
+      const moved = boards[0].moved;
+      if (moved) for (let i = 0; i < moved.length && i < this.root.changes.length; i++) if (moved[i]) this.root.changes[i] = 1;
+    }
   }
 
   getNode(m: number, t: number): MVNodeState | null {
