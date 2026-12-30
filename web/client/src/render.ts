@@ -44,6 +44,8 @@ export interface BoardOpts {
   labels?: boolean;
   sqAttr?: boolean;
   cls?: string;
+  /** "m,t" suffix: squares also carry data-bsq="x,y,m,t" for cross-board clicks. */
+  bsq?: string;
 }
 
 /** Render an 8x8 board as SVG. Squares carry data-sq="x,y" when sqAttr is set. */
@@ -59,7 +61,7 @@ export function boardSvg(o: BoardOpts): string {
       if (o.last && o.last.has(i)) cls += " last";
       if (o.targets && o.targets.has(i)) cls += " tgt";
       if (o.check === i) cls += " chk";
-      const attr = o.sqAttr ? ` data-sq="${x},${y}"` : "";
+      const attr = `${o.sqAttr ? ` data-sq="${x},${y}"` : ""}${o.bsq ? ` data-bsq="${x},${y},${o.bsq}"` : ""}`;
       parts.push(`<g class="${cls}"${attr}><rect x="${x}" y="${vy}" width="1" height="1"/>`);
       if (o.targets && o.targets.has(i)) {
         parts.push(

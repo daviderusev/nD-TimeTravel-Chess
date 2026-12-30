@@ -154,6 +154,25 @@ span.tcell { display: inline-block; border-style: dashed; opacity: 0.35; }
 .tcell.on { outline: 2px solid var(--amber); outline-offset: 1px; }
 .foot { margin-top: 14px; font-size: 0.75rem; color: var(--muted); }
 
+.viewtoggle { display: inline-flex; gap: 4px; }
+.mvwrap { display: flex; flex-direction: column; gap: 8px; overflow-x: auto; }
+.mvlegend { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.72rem; }
+.mvgrid { display: flex; flex-direction: column; gap: 8px; }
+.mvrow { display: grid; gap: 8px; }
+.mvcell { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.mvcell.empty { border-style: dashed; opacity: 0.35; }
+.mvcell.need { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.mvcell.present { border-color: var(--fg); }
+.mvcell.chk { border-color: var(--danger); }
+.mvcell.on { outline: 2px solid var(--amber); outline-offset: 1px; }
+.mvhead { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; border: none; background: transparent; padding: 1px 2px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: left; }
+.mvstate { color: var(--accent-d); font-size: 0.7rem; font-weight: 600; }
+.board.mvboard { max-width: none; margin: 0; width: 100%; box-shadow: none; }
+@media (min-width: 1024px) {
+  main.mvmain { grid-template-columns: minmax(0, 1fr) 320px; }
+}
+body.eink .mvcell.need { box-shadow: none; outline: 3px solid #000; outline-offset: -3px; }
+
 /* E-ink mode: monochrome, no motion, shape-based cues only. */
 body.eink {
   --bg: #ffffff;

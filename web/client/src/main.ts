@@ -24,6 +24,7 @@ interface View {
   selected: string | null; // "x,y" on the focus board
   selOrigin: string | null; // "m,t" of the board the selected piece sits on
   targets: string[]; // full coord keys ("x,y,m,t" or "x,y")
+  mode: "focus" | "multiverse";
   atlasPage: number;
   eink: boolean;
   lastByBoard: Record<string, number[]>;
@@ -32,7 +33,7 @@ interface View {
 let overState: ReturnType<Game["gameOver"]> = null;
 
 let game: Game;
-let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], atlasPage: 0, eink: false, lastByBoard: {}, notice: null };
+let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, lastByBoard: {}, notice: null };
 
 const SAVE_KEY = "ndchess:v1";
 
@@ -41,7 +42,7 @@ const SAVE_KEY = "ndchess:v1";
 function fresh(variantId: string): void {
   game = createGame({ variant: variantId });
   overState = null;
-  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], atlasPage: 0, lastByBoard: {}, notice: null };
+  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, lastByBoard: {}, notice: null };
   ensureFocus();
 }
 
@@ -54,6 +55,7 @@ function save(): void {
         turns: serializeTurns(game.turns),
         pending: serializeMoves(game.pendingMoves),
         eink: view.eink,
+        mode: view.mode,
         m: view.m,
         t: view.t,
       }),
@@ -71,7 +73,7 @@ function load(): void {
       if (s && typeof s.variant === "string" && VARIANTS[s.variant]) {
         game = createGame({ variant: s.variant });
         game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
-        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], atlasPage: 0, eink: !!s.eink, lastByBoard: {}, notice: null };
+        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, lastByBoard: {}, notice: null };
         ensureFocus();
         return;
       }
@@ -223,6 +225,52 @@ function clickSquare(x: number, y: number): void {
   view.selected = key;
   view.selOrigin = `${view.m},${view.t}`;
   view.targets = tg ? tg.map((c) => c.join(",")) : [];
+}
+
+/** Multiverse click: select on any playable board, play a target on ANY board. */
+function clickBoardSquare(x: number, y: number, m: number, t: number): void {
+  if (overState) {
+    view.notice = "Game over — start a New game, or Undo to take back the last move.";
+    return;
+  }
+  if (view.selected) {
+    const idx = view.targets.indexOf(game.isTimeTravel ? `${x},${y},${m},${t}` : `${x},${y}`);
+    if (idx >= 0) {
+      playTarget(idx);
+      return;
+    }
+  }
+  const piece = game.getPiece((game.isTimeTravel ? [x, y, m, t] : [x, y]) as Coord) as number;
+  const own = piece > 0 && pieceColor(piece) === game.currentPlayer;
+  const kind = kindFor(m, t);
+  if (kind !== "playable") {
+    if (view.selected && !own) {
+      view.notice = `${selectedLabel()} has no target on ${boardName(m, t)} — selection kept.`;
+      return;
+    }
+    clearSel();
+    view.notice =
+      kind === "historical"
+        ? `${boardName(m, t)} is in the past and read-only.`
+        : `${boardName(m, t)}: No moves to play here — pick a board needing a move.`;
+    return;
+  }
+  if (!own) {
+    if (view.selected) view.notice = `${selectedLabel()} has no target on ${boardName(m, t)} — selection kept.`;
+    else clearSel();
+    return;
+  }
+  view.notice = null;
+  if (view.selected === `${x},${y}` && view.selOrigin === `${m},${t}`) {
+    clearSel();
+    return;
+  }
+  const tg = game.targets((game.isTimeTravel ? [x, y, m, t] : [x, y]) as Coord);
+  view.selected = `${x},${y}`;
+  view.selOrigin = `${m},${t}`;
+  view.targets = tg ? tg.map((c) => c.join(",")) : [];
+  view.m = m; // keep hint / jump list / focus outline coherent with the selection
+  view.t = t;
 }
 
 function playTarget(i: number): void {
@@ -441,6 +489,56 @@ function timelineStripHtml(): string {
   return `<div class="tstrip"><div class="tstrip-head"><span>Timeline</span><span class="muted">t → · ring = present · filled = needs move</span></div>${rows}</div>`;
 }
 
+function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
+  const w = presentWidth();
+  const ms = [...new Set(game.mv.timelines().map(([m]) => m))]
+    .filter((m) => Math.abs(m) <= w)
+    .sort((a, b) => b - a); // + timelines on top
+  const maxAll = Math.max(0, ...ms.map((m) => maxT(m)));
+  const rows = ms.map((m) => {
+    const cells: string[] = [];
+    for (let t = 0; t <= maxAll; t++) {
+      const node = nodeAt(m, t);
+      if (!node) {
+        cells.push('<div class="mvcell empty"></div>');
+        continue;
+      }
+      const need = pending.has(`${m},${t}`);
+      const isPres = t === maxT(m);
+      const isFocus = m === view.m && t === view.t;
+      const isCheck = checks.has(`${m},${t}`);
+      let sel: number | null = null;
+      const tgt = new Set<number>();
+      const cap = new Set<number>();
+      if (view.selected && view.selOrigin === `${m},${t}`) {
+        const [sx, sy] = view.selected.split(",").map(Number);
+        sel = sx + 8 * sy;
+      }
+      for (const k of view.targets) {
+        const c = k.split(",").map(Number);
+        if (c[2] !== m || c[3] !== t) continue;
+        const i = c[0] + 8 * c[1];
+        tgt.add(i);
+        if (((node.pieces[i] ?? 0) | 0) !== 0) cap.add(i);
+      }
+      let chk: number | null = null;
+      if (isCheck) {
+        for (let i = 0; i < 64; i++) {
+          const p = (node.pieces[i] ?? 0) | 0;
+          if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) { chk = i; break; }
+        }
+      }
+      const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? "Present" : ""].filter(Boolean).join(" · ");
+      const cls = ["mvcell", need ? "need" : "", isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : ""].filter(Boolean).join(" ");
+      cells.push(
+        `<div class="${cls}"><button class="mvhead" data-mvfocus="${m},${t}" title="Focus ${boardName(m, t)}"><span>m${m}·t${t}</span>${states ? `<span class="mvstate">${states}</span>` : ""}</button>${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: new Set(view.lastByBoard[`${m},${t}`] ?? []), cls: "mvboard", bsq: `${m},${t}` })}</div>`,
+      );
+    }
+    return `<div class="mvrow" style="grid-template-columns:repeat(${maxAll + 1},minmax(148px,1fr))">${cells.join("")}</div>`;
+  });
+  return `<div class="mvwrap"><div class="mvlegend"><span class="lg need">Needs move</span><span class="lg">Present · bold border</span><span class="lg">Check</span><span class="lg">Focus · outline — click a board title to focus it; click squares to play across boards</span></div><div class="mvgrid">${rows.join("")}</div></div>`;
+}
+
 function render(): void {
   const g = game;
   const tt = g.isTimeTravel;
@@ -497,17 +595,20 @@ function render(): void {
   ).join("");
 
   const crossSel = tt && !!view.selOrigin && view.selOrigin !== `${view.m},${view.t}`;
+  const mvMode = tt && view.mode === "multiverse";
   const hereCount = view.targets.filter((k) => {
     const c = k.split(",").map(Number);
     return !tt || (c[2] === view.m && c[3] === view.t);
   }).length;
   const jumpCount = view.targets.length - hereCount;
   const selHintHtml = view.selected
-    ? `<div class="selhint">${esc(selectedLabel())} · ${hereCount} here · ${jumpCount} jump target${jumpCount === 1 ? "" : "s"}</div>`
+    ? mvMode
+      ? `<div class="selhint">${esc(selectedLabel())} · ${view.targets.length} target${view.targets.length === 1 ? "" : "s"} across boards</div>`
+      : `<div class="selhint">${esc(selectedLabel())} · ${hereCount} here · ${jumpCount} jump target${jumpCount === 1 ? "" : "s"}</div>`
     : "";
   const targetHtml = view.targets
     .map((k, i) => ({ i, c: k.split(",").map(Number) }))
-    .filter(({ c }) => crossSel || !tt || c[2] !== view.m || c[3] !== view.t) // same-board targets are dots; jumps need a list, and cross-board targets get both
+    .filter(({ c }) => mvMode || crossSel || !tt || c[2] !== view.m || c[3] !== view.t) // same-board targets are dots; jumps need a list, and cross-board targets get both
     .map(({ i, c }) => `<button class="tbtn" data-act="play:${i}">${tt ? `${sqName(c[0], c[1])} @ m${c[2]}·t${c[3]}` : sqName(c[0], c[1])}</button>`)
     .join("");
 
@@ -567,17 +668,18 @@ function render(): void {
   ${over ? `<div class="banner over" role="alert"><strong>${over.reason === "checkmate" ? `Checkmate — ${over.winner === 0 ? "White" : "Black"} wins.` : "Stalemate — it's a draw."}</strong> ${over.reason === "checkmate" ? `${turnName} is in check and has no move that resolves it.` : `${turnName} is not in check but has no legal move.`} The board is locked. <button data-act="new">New game</button> <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo last move</button></div>` : ""}
   ${!over && inCheck ? `<div class="banner check" role="alert"><strong>Check.</strong> Your king is in check ${tt && checkBoardsList.length ? `on ${checkBoardsList.map((b) => esc(boardName(b.m, b.t))).join(", ")}` : "on the board"} — you must resolve it before you can submit your turn: capture the checking piece, block the attack, or move your king to safety.${tt ? ' <button data-act="nextboard">Next board needing a move</button>' : ""}</div>` : ""}
   ${view.notice ? `<div class="banner warn" role="alert">${esc(view.notice)}</div>` : ""}
-  <main>
+  <main${mvMode ? ' class="mvmain"' : ""}>
     <section class="center">
       <div class="focushead">
         <span class="focustitle">${tt ? `Focus ${boardName(view.m, view.t)}${isPresent ? " (present)" : ""}` : "Board"}</span>
+        ${tt ? `<span class="viewtoggle" role="group" aria-label="view"><button data-act="view:focus" class="${mvMode ? "" : "on"}">Focus</button><button data-act="view:multiverse" class="${mvMode ? "on" : ""}">Multiverse</button></span>` : ""}
         ${queueBar}
         <button class="primary submit" data-act="submit"${canSubmit ? "" : " disabled"} title="${canSubmit ? "End your turn" : "Play on every board that needs a move (and resolve check) first"}">Submit turn${canSubmit ? " ✓" : ""}</button>
       </div>
-      ${navHtml}
-      ${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, labels: true, sqAttr: true, cls: "focus" })}
+      ${mvMode ? "" : navHtml}
+      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, labels: true, sqAttr: true, cls: "focus" })}
       ${selHintHtml}
-      ${timelineStripHtml()}
+      ${mvMode ? "" : timelineStripHtml()}
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
     <aside class="side">
@@ -586,7 +688,7 @@ function render(): void {
     </aside>
     <section class="box atlasesec"><h2>Atlas</h2>${atlasHtml()}</section>
   </main>
-  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink.</footer>`;
+  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink · v multiverse.</footer>`;
 }
 
 // ---------------------------------------------------------------- events
@@ -628,6 +730,8 @@ function handleAct(act: string): void {
   else if (act === "undo") doUndo();
   else if (act === "submit") doSubmit();
   else if (act === "eink") view.eink = !view.eink;
+  else if (act === "view:focus") view.mode = "focus";
+  else if (act === "view:multiverse") view.mode = "multiverse";
   else if (act === "t-1") stepT(-1);
   else if (act === "t+1") stepT(1);
   else if (act === "m-1") stepM(-1);
@@ -648,10 +752,17 @@ function boot(): void {
       return; // the click that ends a drag / drag-arming tap is already handled
     }
     suppressNextClick = false;
-    const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-sq],[data-board]") as HTMLElement | null;
+    const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-mvfocus],[data-bsq],[data-sq],[data-board]") as HTMLElement | null;
     if (!el) return;
     if (el.dataset.act) handleAct(el.dataset.act);
-    else if (el.dataset.sq) {
+    else if (el.dataset.mvfocus) {
+      const [m, t] = el.dataset.mvfocus.split(",").map(Number);
+      view.mode = "focus";
+      focusBoard(m, t);
+    } else if (el.dataset.bsq) {
+      const [x, y, m, t] = el.dataset.bsq.split(",").map(Number);
+      clickBoardSquare(x, y, m, t);
+    } else if (el.dataset.sq) {
       const [x, y] = el.dataset.sq.split(",").map(Number);
       clickSquare(x, y);
     } else if (el.dataset.board) {
@@ -767,6 +878,7 @@ function boot(): void {
     else if (k === "u") doUndo();
     else if (k === "Enter") doSubmit();
     else if (k === "e") view.eink = !view.eink;
+    else if (k === "v") view.mode = view.mode === "multiverse" ? "focus" : "multiverse";
     else return;
     ev.preventDefault();
     save();
@@ -774,7 +886,10 @@ function boot(): void {
   });
   render();
   if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+    navigator.serviceWorker
+      .register("./sw.js")
+      .then((reg) => reg.update().catch(() => {}))
+      .catch(() => {});
   }
 }
 
