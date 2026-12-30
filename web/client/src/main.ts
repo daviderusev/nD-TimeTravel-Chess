@@ -16,7 +16,7 @@ import {
 } from "../../engine/src/index";
 import { boardSvg, fitCellPx, glyph, sqName, zoomCellPx } from "./render";
 
-const PIECE_NAMES: Record<number, string> = { 1: "King", 2: "Queen", 3: "Bishop", 4: "Knight", 5: "Rook", 6: "Pawn" };
+const PIECE_NAMES: Record<number, string> = { 1: "King", 2: "Queen", 3: "Bishop", 4: "Knight", 5: "Rook", 6: "Pawn", 16: "Royal Queen", 17: "Common King" };
 
 interface LastAction { fx: number; fy: number; fm: number; ft: number; tx: number; ty: number; tm: number; tt: number; kind: "spatial" | "jump"; by: number; hl?: Record<string, number[]> }
 
@@ -209,7 +209,7 @@ function frameCls(m: number, t: number, ctx: PresentCtx, isCheck = false): strin
 function kingIdxAt(m: number, t: number): number | null {
   const node = nodeAt(m, t);
   if (!node) return null;
-  for (let i = 0; i < DX() * DY(); i++) { const p = (node.pieces[i] ?? 0) | 0; if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) return i; }
+  for (let i = 0; i < DX() * DY(); i++) { const p = (node.pieces[i] ?? 0) | 0; if (p > 0 && (p % 64 === 1 || p % 64 === 16 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) return i; }
   return null;
 }
 
@@ -743,7 +743,7 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       if (isCheck) {
         for (let i = 0; i < DX() * DY(); i++) {
           const p = (node.pieces[i] ?? 0) | 0;
-          if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) { chk = i; break; }
+          if (p > 0 && (p % 64 === 1 || p % 64 === 16 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) { chk = i; break; }
         }
       }
       const lastSet = new Set(effLastByBoard()[`${m},${t}`] ?? []);
@@ -882,7 +882,7 @@ function render(): void {
   if (inCheck || view.checkPeek === `${view.m},${view.t}`) {
     for (let i = 0; i < DX() * DY(); i++) {
       const p = (pieces[i] ?? 0) | 0;
-      if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === g.currentPlayer) {
+      if (p > 0 && (p % 64 === 1 || p % 64 === 16 || p % 64 === 32) && Math.trunc(p / 64) === g.currentPlayer) {
         checkIdx = i;
         break;
       }

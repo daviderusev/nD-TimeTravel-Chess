@@ -8,4 +8,5 @@ export * from "./rules";
 export * from "./variants";
 export * from "./game";
 export * from "./notation";
+export * from "./notation5d";
 export * from "./serialize";

@@ -39,6 +39,8 @@ const GLYPH: Record<number, string> = {
   13: "\u265F",
   14: "\u265E",
   15: "\u265F",
+  16: "\u265B", // royal queen: queen shape — royalty is a rule, not a glyph
+  17: "\u265A", // common king: king shape, explicitly not royal
   26: "\u265F",
   27: "\u265F",
   28: "\u265F",
@@ -49,7 +51,7 @@ const GLYPH: Record<number, string> = {
 export function glyph(piece: number): string {
   const t = pieceType(piece);
   if (t === 0 || t === 30) return ""; // empty / ghost pawn: never a real piece glyph
-  return GLYPH[pieceType(piece)] ?? "\u265F";
+  return GLYPH[pieceType(piece)] ?? ""; // unknown types draw nothing, never a pawn
 }
 
 export interface BoardArrow { from: number; to: number; kind: "spatial" | "jump" | "check"; /** selection preview: same language, reduced opacity */ preview?: boolean; }

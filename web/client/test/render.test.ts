@@ -40,6 +40,13 @@ test("glyph: solid glyph for both colours (CSS paints .pc.w / .pc.b)", () => {
   expect(glyph(94)).toBe("");
 });
 
+test("glyph: royal queen and common king have their own glyphs, not the pawn fallback", () => {
+  expect(glyph(16)).toBe("\u265B"); // royal queen, both colours
+  expect(glyph(80)).toBe("\u265B");
+  expect(glyph(17)).toBe("\u265A"); // common king, both colours
+  expect(glyph(81)).toBe("\u265A");
+});
+
 test("boardSvg never draws a ghost pawn: type 30 is invisible on every board", () => {
   const pieces = new Array(64).fill(0);
   pieces[4 + 8 * 2] = 30; // ghost pawn e3
