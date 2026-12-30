@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { boardSvg, fitCellPx, glyph, sqName, zoomCellPx } from "../src/render";
+import { boardSvg, carouselCellPx, fitCellPx, glyph, sqName, zoomCellPx } from "../src/render";
 
 test("fitCellPx: a single board is capped at 340px and fits both axes", () => {
   expect(fitCellPx(570, 800, 1, 1, 20)).toBe(340); // 570px split-view pane: NOT 540
@@ -23,6 +23,13 @@ test("zoomCellPx: zoomed board fits pane width and height, max 640", () => {
   expect(zoomCellPx(570, 800)).toBe(546);
   expect(zoomCellPx(1600, 1000)).toBe(640);
   expect(zoomCellPx(390, 500)).toBe(366);
+});
+
+test("carouselCellPx: 1.5 board widths fit the pane (board + quarter-peek each side)", () => {
+  expect(carouselCellPx(554)).toBe(338); // 570px pane: board 346 + gaps/peeks = 554
+  expect(carouselCellPx(374)).toBe(218); // 390px phone
+  expect(carouselCellPx(1200)).toBe(420); // cap: never a wall-sized board
+  expect(carouselCellPx(200)).toBe(120); // floor
 });
 
 test("sqName maps coordinates to algebraic squares", () => {

@@ -264,6 +264,12 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); fle
 .camchips { position: absolute; top: 8px; right: 8px; z-index: 20; display: flex; gap: 6px; }
 .camchips button { height: 32px; min-width: 44px; padding: 0 10px; background: color-mix(in srgb, var(--panel) 78%, transparent); }
 .presentchip { position: absolute; left: 8px; bottom: 8px; z-index: 20; height: 32px; padding: 0 12px; background: color-mix(in srgb, var(--panel) 78%, transparent); border-color: var(--present); color: var(--present); font-weight: 700; }
+/* board carousel (narrow default zoom): native paged scroll — the browser's
+   own momentum + snap is the Apple feel; the axis column hides at this zoom */
+.panwrap.carousel .mvpan { scroll-snap-type: x mandatory; scroll-padding-left: 0; }
+.panwrap.carousel.multi .mvpan { scroll-snap-type: both mandatory; }
+.panwrap.carousel .mvcell { scroll-snap-align: center center; }
+.panwrap.carousel .mvaxis, .panwrap.carousel .mv-llbl { display: none; }
 /* narrow top-bar menu (desktop keeps the inline tools) */
 .topmenu { display: none; position: relative; }
 .menubtn { list-style: none; cursor: pointer; width: 38px; height: 30px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--chrome-line); border-radius: var(--r-s); background: var(--chrome-field); color: var(--chrome-fg); font-size: 17px; line-height: 1; }

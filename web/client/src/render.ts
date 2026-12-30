@@ -24,6 +24,14 @@ export function zoomCellPx(paneW: number, paneH: number): number {
   return Math.max(120, Math.min(paneW - 24, paneH - 120, 640));
 }
 
+/** Carousel cell (narrow default): 1.5 board widths fit the pane — the
+ *  focused board centred with a quarter-board peek of each neighbour.
+ *  Board width = cell + 8px of cell padding; neighbours sit one 12px gap
+ *  away, and the 44px axis column is hidden at this zoom level. */
+export function carouselCellPx(paneW: number): number {
+  return Math.min(420, Math.max(120, Math.floor((paneW - 16) / 1.5) - 20));
+}
+
 const GLYPH: Record<number, string> = {
   1: "\u265A", // king
   2: "\u265B", // queen

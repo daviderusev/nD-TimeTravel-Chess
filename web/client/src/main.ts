@@ -14,7 +14,7 @@ import {
   type Coord,
   type Game,
 } from "../../engine/src/index";
-import { boardSvg, fitCellPx, glyph, sqName, zoomCellPx } from "./render";
+import { boardSvg, carouselCellPx, fitCellPx, glyph, sqName, zoomCellPx } from "./render";
 
 const PIECE_NAMES: Record<number, string> = { 1: "King", 2: "Queen", 3: "Bishop", 4: "Knight", 5: "Rook", 6: "Pawn", 16: "Royal Queen", 17: "Common King" };
 
@@ -44,6 +44,7 @@ interface View {
   checkPeek: string | null; // "m,t" whose check highlight a clicked "!" badge pins
   autoFlip: boolean; // orient boards to the side to move; manual Flip turns it off
   mapOpen?: boolean; // narrow layout: board map opened in place under the move list
+  fitAll?: boolean; // narrow zoom ladder: true = fit-all level; unset/false = carousel (the default)
 }
 let overState: ReturnType<Game["gameOver"]> = null;
 
@@ -150,11 +151,28 @@ function gridDims(): { cols: number; rows: number } {
   return { cols: gridCols(), rows: Math.max(1, ms.size) };
 }
 const fitCell = (): number => { const d = gridDims(); return fitCellPx(paneWPx(), paneHPx(), d.cols, d.rows, GAP()); };
-const cellPx = (): number => (view.camBoard ? zoomCellPx(paneWPx(), paneHPx()) : Math.max(72, Math.round(fitCell() * view.camZoom)));
+const narrow = (): boolean => typeof window !== "undefined" && window.innerWidth <= 1023;
+/** Carousel is the narrow default zoom; it is off while zoomed to one board or at the fit-all level. */
+const carouselOn = (): boolean => narrow() && !view.camBoard && !view.fitAll;
+/** The cell the zoom multiplier applies to: carousel cell on narrow, fit cell otherwise. */
+const baseCell = (): number => (narrow() && !view.fitAll ? carouselCellPx(paneWPx()) : fitCell());
+const cellPx = (): number => (view.camBoard ? zoomCellPx(paneWPx(), paneHPx()) : Math.max(72, Math.round(baseCell() * view.camZoom)));
 /** Zoom ceiling: the level at which the active (focused) board exactly fits the pane. */
-const maxZoom = (): number => Math.max(1, zoomCellPx(paneWPx(), paneHPx()) / fitCell());
-const gridWPx = (): number => { const d = gridDims(); return 44 + d.cols * cellPx() + (d.cols - 1) * GAP(); };
-function sizeZoomEl(el: HTMLElement | null): void { if (el) { el.style.setProperty("--cell", `${cellPx()}px`); el.style.width = `${gridWPx()}px`; } }
+const maxZoom = (): number => Math.max(1, zoomCellPx(paneWPx(), paneHPx()) / baseCell());
+const gridWPx = (): number => { const d = gridDims(); return (carouselOn() ? 0 : 44) + d.cols * cellPx() + (d.cols - 1) * GAP(); };
+/** Carousel edge padding so the FIRST and LAST board can snap to the centre too. */
+function carouselPadX(el: HTMLElement | null): number {
+  const pan = el ? (el.parentElement as HTMLElement | null) : null;
+  if (!pan || !carouselOn() || view.camBoard) return 0;
+  return Math.max(0, Math.round((pan.clientWidth - cellPx()) / 2));
+}
+function sizeZoomEl(el: HTMLElement | null): void {
+  if (!el) return;
+  el.style.setProperty("--cell", `${cellPx()}px`);
+  const pad = carouselPadX(el);
+  el.style.paddingInline = pad ? `${pad}px` : "0";
+  el.style.width = `${gridWPx() + pad * 2}px`;
+}
 let lastFocusKey = ""; // focus board as of the last applyCamera: a change means "centre it"
 
 /** Animation master switch: off for e-ink and for reduced-motion users. */
@@ -813,6 +831,13 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
   grid.appendChild(svg);
 }
 
+/** Programmatic camera move: in the carousel this is a smooth scrollTo —
+ *  the "Apple" glide — landing exactly where scroll-snap would settle. */
+function panTo(pan: HTMLElement, left: number, top: number): void {
+  if (carouselOn() && ANIM_OK()) pan.scrollTo({ left, top, behavior: "smooth" });
+  else { pan.scrollLeft = left; pan.scrollTop = top; }
+}
+
 /** Consume the one-shot camera command after a render: restore the persisted
  *  scroll, keep the current board visible, zoom/scroll for fit/zoom/present,
  *  and on "reveal" zoom out (never in) just enough that every target board of
@@ -857,16 +882,16 @@ function applyCamera(): void {
       const l = Math.min(...els.map((e) => e.offsetLeft)); const r = Math.max(...els.map((e) => e.offsetLeft + e.offsetWidth)); const tp = Math.min(...els.map((e) => e.offsetTop));
       if (l < pan.scrollLeft || r > pan.scrollLeft + pan.clientWidth) {
         if (r - l > pan.clientWidth) { view.camBoard = null; view.camZoom = Math.max(1, view.camZoom * (pan.clientWidth * 0.98) / (r - l)); }
-        pan.scrollLeft = Math.max(0, l - 8); pan.scrollTop = Math.max(0, tp - 8);
+        panTo(pan, Math.max(0, l - 8), Math.max(0, tp - 8));
       }
     }
   } else if (cell && cmd) {
     // present / zoom / scroll commands land with the focus board centred
-    pan.scrollLeft = Math.max(0, cell.offsetLeft - (pan.clientWidth - cell.offsetWidth) / 2); pan.scrollTop = Math.max(0, cell.offsetTop - (pan.clientHeight - cell.offsetHeight) / 2);
+    panTo(pan, Math.max(0, cell.offsetLeft - (pan.clientWidth - cell.offsetWidth) / 2), Math.max(0, cell.offsetTop - (pan.clientHeight - cell.offsetHeight) / 2));
   } else if (cell) {
     if (`${view.m},${view.t}` !== lastFocusKey) {
       // a move / jump / next-board changed the focus: centre the present board
-      pan.scrollLeft = Math.max(0, cell.offsetLeft - (pan.clientWidth - cell.offsetWidth) / 2); pan.scrollTop = Math.max(0, cell.offsetTop - (pan.clientHeight - cell.offsetHeight) / 2);
+      panTo(pan, Math.max(0, cell.offsetLeft - (pan.clientWidth - cell.offsetWidth) / 2), Math.max(0, cell.offsetTop - (pan.clientHeight - cell.offsetHeight) / 2));
     } else {
       pan.scrollLeft = view.camX; pan.scrollTop = view.camY;
       if (cell.offsetLeft < pan.scrollLeft || cell.offsetLeft + cell.offsetWidth > pan.scrollLeft + pan.clientWidth) pan.scrollLeft = Math.max(0, cell.offsetLeft - 8);
@@ -1028,7 +1053,7 @@ function render(): void {
   ${bannerHtml}
   <main${mvMode ? ' class="mvmain"' : ""}>
     <section class="center">
-      ${mvMode ? `<div class="panwrap${view.camBoard ? " zoomed" : ""}"><div class="mvpan" id="mvpan"><div class="mvzoom" style="--cell:${cellPx()}px;width:${gridWPx()}px">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div><div class="camchips"><button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button></div><button class="presentchip" id="presentchip" data-act="present" style="display:none" title="Go to the present board">Present ⤓</button></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
+      ${mvMode ? `<div class="panwrap${view.camBoard ? " zoomed" : ""}${carouselOn() ? " carousel" : ""}${carouselOn() && gridDims().rows > 1 ? " multi" : ""}"><div class="mvpan" id="mvpan"><div class="mvzoom" style="--cell:${cellPx()}px;width:${gridWPx()}px">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div><div class="camchips"><button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button></div><button class="presentchip" id="presentchip" data-act="present" style="display:none" title="Go to the present board">Present ⤓</button></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
@@ -1085,10 +1110,10 @@ function handleAct(act: string): void {
   else if (act === "flip") { view.autoFlip = false; view.flipped = !view.flipped; }
   else if (act === "reach") view.reachOnly = !view.reachOnly;
   else if (act === "map") view.mapOpen = !view.mapOpen;
-  else if (act === "fit") { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; }
+  else if (act === "fit") { view.fitAll = true; view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; }
   else if (act === "zoom") { if (view.camBoard === `${view.m},${view.t}`) { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; } else { view.camBoard = `${view.m},${view.t}`; view.camCmd = "zoom"; } }
-  else if (act === "zoomin") { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(maxZoom(), view.camZoom * 1.25); view.camCmd = "scroll"; }
-  else if (act === "zoomout") { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.max(1, view.camZoom / 1.25); if (view.camZoom === 1) view.camBoard = null; view.camCmd = "scroll"; }
+  else if (act === "zoomin") { if (narrow() && view.fitAll && !view.camBoard) { view.fitAll = false; view.camZoom = 1; view.camCmd = "scroll"; } else { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / baseCell(); view.camBoard = null; } view.camZoom = Math.min(maxZoom(), view.camZoom * 1.25); view.camCmd = "scroll"; } }
+  else if (act === "zoomout") { if (narrow() && !view.fitAll && !view.camBoard && view.camZoom <= 1) { view.fitAll = true; view.camZoom = 1; view.camCmd = "fit"; } else { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / baseCell(); view.camBoard = null; } view.camZoom = Math.max(1, view.camZoom / 1.25); if (view.camZoom === 1) view.camBoard = null; view.camCmd = "scroll"; } }
   else if (act === "t-1") stepT(-1);
   else if (act === "t+1") stepT(1);
   else if (act === "m-1") stepM(-1);
@@ -1106,7 +1131,7 @@ function boot(): void {
   const pinch = new Map<number, { x: number; y: number }>();
   let pinchD = 0;
   app.addEventListener("pointerdown", (e) => { if ((e.target as HTMLElement).closest?.(".mvpan")) pinch.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
-  window.addEventListener("pointermove", (e) => { if (!pinch.has(e.pointerId)) return; pinch.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch.size === 2) { const [a, b] = [...pinch.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinchD && d) { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(maxZoom(), Math.max(1, view.camZoom * (d / pinchD))); sizeZoomEl(document.querySelector(".mvzoom") as HTMLElement | null); } pinchD = d; } });
+  window.addEventListener("pointermove", (e) => { if (!pinch.has(e.pointerId)) return; pinch.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch.size === 2) { const [a, b] = [...pinch.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinchD && d) { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / baseCell(); view.camBoard = null; } view.camZoom = Math.min(maxZoom(), Math.max(1, view.camZoom * (d / pinchD))); sizeZoomEl(document.querySelector(".mvzoom") as HTMLElement | null); } pinchD = d; } });
   window.addEventListener("resize", () => { paneW = 0; paneH = 0; render(); });
   window.addEventListener("pointerup", (e) => { if (pinch.delete(e.pointerId)) { pinchD = 0; view.camCmd = "scroll"; save(); } });
   window.addEventListener("pointercancel", (e) => { pinch.delete(e.pointerId); pinchD = 0; });
@@ -1128,12 +1153,16 @@ function boot(): void {
     else if (el.dataset.mvfocus) {
       const [m, t] = el.dataset.mvfocus.split(",").map(Number);
       if (view.camBoard === `${m},${t}`) { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; view.m = m; view.t = t; }
+      else if (carouselOn()) focusBoard(m, t); // carousel: tapping a peeking board's tag centres it — no zoom
       else { focusBoard(m, t); view.camBoard = `${m},${t}`; view.camCmd = "zoom"; }
     } else if (el.dataset.ply) {
       selectAction(Number(el.dataset.ply));
     } else if (el.dataset.bsq) {
       const [x, y, m, t] = el.dataset.bsq.split(",").map(Number);
-      clickBoardSquare(x, y, m, t);
+      // carousel: a tap on a peeking board centres it first — unless the
+      // tapped square is a live target of the current selection (play it)
+      if (carouselOn() && (m !== view.m || t !== view.t) && !(view.selected && view.targets.includes(`${x},${y},${m},${t}`))) focusBoard(m, t);
+      else clickBoardSquare(x, y, m, t);
     } else if (el.dataset.sq) {
       const [x, y] = el.dataset.sq.split(",").map(Number);
       clickSquare(x, y);
@@ -1258,7 +1287,7 @@ function boot(): void {
     else if (k === "ArrowDown") stepM(1);
     else if (k === "[") stepAction(-1);
     else if (k === "]") stepAction(1);
-    else if (k === "0") { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; }
+    else if (k === "0") handleAct("fit");
     else if (k === "p" || k === "P") handleAct("present");
     else if (k === "+" || k === "=") handleAct("zoomin");
     else if (k === "-") handleAct("zoomout");
