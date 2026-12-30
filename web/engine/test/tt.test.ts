@@ -67,6 +67,12 @@ test("TT: a move back in time splits a new timeline, advances both, and keeps pa
     [0, 3],
     [1, 1],
   ]);
+  // C# GetPlayableNodes walks timelines in multiverse index order (0, -1, 1, -2, 2, …)
+  const playable = mvt.getPlayableNodes(1)!;
+  expect(playable.map((n) => [n.m, n.t])).toEqual([
+    [0, 3],
+    [1, 1],
+  ]);
   expect(g.getPiece([7, 2, 1, 1])).toBe(4); // knight arrived
   expect(g.getPiece([5, 2, 0, 3])).toBe(0); // removed from the origin timeline's new board
   expect(g.getPiece([5, 2, 0, 2])).toBe(4); // past node unchanged

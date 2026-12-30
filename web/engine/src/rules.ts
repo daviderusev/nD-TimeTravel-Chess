@@ -141,8 +141,15 @@ export class Rules {
 
   // ---- per-move validation (RuleSet.IsMoveValid) ---------------------------
 
+  private isDrop(from: Coord, to: Coord): boolean {
+    if (!this.opts.allowDrops) return false;
+    const dropsIndex = this.opts.dropsIndex ?? 0;
+    return from[dropsIndex] !== 1 || to[dropsIndex] !== 1;
+  }
+
   isMoveValid(mv: MultiverseLike, subpiece: PieceDef, from: Coord, to: Coord): boolean {
     if (!from || !to) return false;
+    if (this.isDrop(from, to)) return false;
     if (!mv.getBoardFromCoordinate(from) || !mv.getBoardFromCoordinate(to)) return false;
     const pieceFrom = mv.getPieceAt(from);
     const pieceTo = mv.getPieceAt(to);
@@ -254,6 +261,8 @@ export class Rules {
     if (enPassant) move.commands.push(enPassant);
     const ghost = this.generateGhostPawnCommand(pieceFrom, coordFrom, coordTo);
     if (ghost) move.commands.push(ghost);
+    const capture = this.generateCaptureCommand(pieceTo, coordFrom);
+    if (capture) move.commands.push(capture);
     const promotion = this.generatePromotionCommand(mv, pieceFrom, coordFrom, coordTo);
     if (promotion) move.commands.push(promotion);
     return move;
@@ -286,6 +295,15 @@ export class Rules {
     const color = pieceColor(pieceIndex);
     const average = coordFrom.map((v, i) => Math.trunc((coordTo[i] + v) / 2));
     return { pfrom: 30 + color * PIECE_COUNT, pto: 0, from: average, to: average.slice() };
+  }
+
+  generateCaptureCommand(pieceTo: number, coordFrom: Coord): Command | null {
+    if (pieceTo === 0 || !this.opts.allowDrops) return null;
+    const coordinate = new Array(coordFrom.length).fill(0);
+    const pieceColorValue = pieceColor(pieceTo);
+    const flippedPiece = (pieceTo + PIECE_COUNT) % (2 * PIECE_COUNT);
+    coordinate[this.opts.dropsIndex ?? 0] = 2 * pieceColorValue;
+    return { pfrom: flippedPiece, pto: 0, from: coordinate, to: coordinate.slice() };
   }
 
   passPromotion(piece: PieceDef, boardSize: number[], coord: Coord, color: number): number {

@@ -283,14 +283,11 @@ export class MVTime implements MultiverseLike {
     if (!last) return;
     if (m === 0 && last.t === 0) return; // never remove the root board
     this.nodes.delete(MVTime.key(m, maxT));
-    let newMax = -1;
-    for (let t = maxT - 1; t >= 0; t--) {
-      if (this.nodes.has(MVTime.key(m, t))) {
-        newMax = t;
-        break;
-      }
-    }
-    if (newMax >= 0) this.timelineMaxT.set(m, newMax);
+    let hasNonNull = false;
+    for (const n of this.nodes.values()) if (n.m === m) { hasNonNull = true; break; }
+    // C# truncates length by exactly 1 (new length = old Length-1), even if
+    // the new last slot is a hole; only an all-null timeline is removed.
+    if (hasNonNull) this.timelineMaxT.set(m, maxT - 1);
     else this.timelineMaxT.delete(m);
   }
 
@@ -359,9 +356,11 @@ export class MVTime implements MultiverseLike {
 
   getPlayableNodes(player: number): MVNodeState[] | null {
     const out: MVNodeState[] = [];
-    for (const [m, maxT] of this.timelineMaxT) {
+    const idx = (mm: number) => mm < 0 ? Math.abs(mm) * 2 - 1 : Math.abs(mm) * 2;
+    const ordered = [...this.timelineMaxT.entries()].sort((a, b) => idx(a[0]) - idx(b[0]));
+    for (const [m, maxT] of ordered) {
       const node = this.getNode(m, maxT);
-      if (node && this.isTimePlayers(node.t, player)) out.push(node);
+      if (node && this.isTimePlayers(maxT, player)) out.push(node);
     }
     return out.length ? out : null;
   }
@@ -380,7 +379,9 @@ export class MVTime implements MultiverseLike {
 
   getRoyalty(): Coord[] | null {
     const out: Coord[] = [];
-    for (const node of this.nodes.values()) {
+    const idx = (mm: number) => mm < 0 ? Math.abs(mm) * 2 - 1 : Math.abs(mm) * 2;
+    const ordered = [...this.nodes.values()].sort((a, b) => idx(a.m) - idx(b.m) || a.t - b.t);
+    for (const node of ordered) {
       for (let s = 0; s < node.pieces.length; s++) {
         const type = pieceType(node.pieces[s]);
         if (type === 1 || type === 32) out.push([...indexCoord(s, this.spatialDims), node.m, node.t]);
@@ -396,6 +397,8 @@ export class MVTime implements MultiverseLike {
     const L = from.length;
     const mIdx = L - 2;
     const tIdx = L - 1;
+    const mIdxTo = to.length - 2;
+    const tIdxTo = to.length - 1;
 
     const nodeFrom = this.getNode(from[mIdx], from[tIdx]);
     const nodeTo = this.getNode(to[mIdx], to[tIdx]);
@@ -410,19 +413,19 @@ export class MVTime implements MultiverseLike {
       if (node) {
         from[mIdx] = node.m;
         from[tIdx] = node.t;
-        to[mIdx] = node.m;
-        to[tIdx] = node.t;
+        to[mIdxTo] = node.m;
+        to[tIdxTo] = node.t;
       }
     } else {
       if (isAdvanceTo) {
         const node0 = this.advanceTimeline(nodeTo!.m)!;
         this.lastNodeSplit.push(node0);
-        to[mIdx] = node0.m;
-        to[tIdx] = node0.t;
+        to[mIdxTo] = node0.m;
+        to[tIdxTo] = node0.t;
       } else if (isTimeTravel) {
         const node0 = this.splitTimeline(nodeTo!)!;
-        to[mIdx] = node0.m;
-        to[tIdx] = node0.t;
+        to[mIdxTo] = node0.m;
+        to[tIdxTo] = node0.t;
       }
       const node1 = this.advanceTimeline(nodeFrom!.m)!;
       from[mIdx] = node1.m;
@@ -431,16 +434,16 @@ export class MVTime implements MultiverseLike {
 
     const mf = from[mIdx];
     const tf = from[tIdx];
-    const mt = to[mIdx];
-    const tt = to[tIdx];
+    const mt = to[mIdxTo];
+    const tt = to[tIdxTo];
 
     for (const cmd of commands) {
       const cf = cmd.from.slice();
       const ct = cmd.to.slice();
-      cf[mIdx] = mf;
-      cf[tIdx] = tf;
-      ct[mIdx] = mt;
-      ct[tIdx] = tt;
+      cf[cf.length - 2] = mf;
+      cf[cf.length - 1] = tf;
+      ct[ct.length - 2] = mt;
+      ct[ct.length - 1] = tt;
       this.setPieceAt(0, cf);
       this.incrementChangeCounter(cf);
       this.setPieceAt(cmd.pfrom, ct);
