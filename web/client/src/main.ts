@@ -7,17 +7,22 @@ import {
   serializeMoves,
   serializeTurns,
   turnText,
+  pieceColor,
+  pieceType,
   VARIANTS,
   VARIANT_IDS,
   type Coord,
   type Game,
 } from "../../engine/src/index";
-import { boardSvg, sqName } from "./render";
+import { boardSvg, glyph, sqName } from "./render";
+
+const PIECE_NAMES: Record<number, string> = { 1: "King", 2: "Queen", 3: "Bishop", 4: "Knight", 5: "Rook", 6: "Pawn" };
 
 interface View {
   m: number;
   t: number;
   selected: string | null; // "x,y" on the focus board
+  selOrigin: string | null; // "m,t" of the board the selected piece sits on
   targets: string[]; // full coord keys ("x,y,m,t" or "x,y")
   atlasPage: number;
   eink: boolean;
@@ -27,7 +32,7 @@ interface View {
 let overState: ReturnType<Game["gameOver"]> = null;
 
 let game: Game;
-let view: View = { m: 0, t: 0, selected: null, targets: [], atlasPage: 0, eink: false, lastByBoard: {}, notice: null };
+let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], atlasPage: 0, eink: false, lastByBoard: {}, notice: null };
 
 const SAVE_KEY = "ndchess:v1";
 
@@ -36,7 +41,7 @@ const SAVE_KEY = "ndchess:v1";
 function fresh(variantId: string): void {
   game = createGame({ variant: variantId });
   overState = null;
-  view = { ...view, m: 0, t: 0, selected: null, targets: [], atlasPage: 0, lastByBoard: {}, notice: null };
+  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], atlasPage: 0, lastByBoard: {}, notice: null };
   ensureFocus();
 }
 
@@ -66,7 +71,7 @@ function load(): void {
       if (s && typeof s.variant === "string" && VARIANTS[s.variant]) {
         game = createGame({ variant: s.variant });
         game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
-        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, targets: [], atlasPage: 0, eink: !!s.eink, lastByBoard: {}, notice: null };
+        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], atlasPage: 0, eink: !!s.eink, lastByBoard: {}, notice: null };
         ensureFocus();
         return;
       }
@@ -106,10 +111,14 @@ function isHistorical(): boolean {
   return game.isTimeTravel && view.t < maxT(view.m);
 }
 
-function focusKind(): FocusKind {
+function kindFor(m: number, t: number): FocusKind {
   if (!game.isTimeTravel) return "playable";
-  if (isHistorical()) return "historical";
-  return focusPlayable() ? "playable" : "nomove";
+  if (t < maxT(m)) return "historical";
+  return game.pendingBoards(game.currentPlayer).some((b) => b.m === m && b.t === t) ? "playable" : "nomove";
+}
+
+function focusKind(): FocusKind {
+  return kindFor(view.m, view.t);
 }
 
 function timelineMaxMap(): Map<number, number> {
@@ -149,7 +158,16 @@ function ensureFocus(): void {
 
 function clearSel(): void {
   view.selected = null;
+  view.selOrigin = null;
   view.targets = [];
+}
+
+function selectedLabel(): string {
+  if (!view.selected) return "Selected piece";
+  const [x, y] = view.selected.split(",").map(Number);
+  const [om, ot] = (view.selOrigin ?? `${view.m},${view.t}`).split(",").map(Number);
+  const p = game.getPiece((game.isTimeTravel ? [x, y, om, ot] : [x, y]) as Coord) as number;
+  return `${PIECE_NAMES[pieceType(p)] ?? "Piece"} ${sqName(x, y)}`;
 }
 
 // ---------------------------------------------------------------- actions
@@ -157,6 +175,17 @@ function clearSel(): void {
 function clickSquare(x: number, y: number): void {
   if (overState) {
     view.notice = "Game over — start a New game, or Undo to take back the last move.";
+    return;
+  }
+  // Cross-board: a click on a focused destination board plays a jump target
+  // of the piece selected on its origin board, and never drops the selection.
+  if (view.selected && view.selOrigin && view.selOrigin !== `${view.m},${view.t}`) {
+    const idx = view.targets.indexOf(coord(x, y).join(","));
+    if (idx >= 0) {
+      playTarget(idx);
+      return;
+    }
+    view.notice = `${selectedLabel()} has no target on ${boardName(view.m, view.t)} — selection kept.`;
     return;
   }
   const kind = focusKind();
@@ -192,6 +221,7 @@ function clickSquare(x: number, y: number): void {
   }
   const tg = game.targets(coord(x, y));
   view.selected = key;
+  view.selOrigin = `${view.m},${view.t}`;
   view.targets = tg ? tg.map((c) => c.join(",")) : [];
 }
 
@@ -200,19 +230,19 @@ function playTarget(i: number): void {
   if (!view.selected) return;
   const [fx, fy] = view.selected.split(",").map(Number);
   const to = view.targets[i].split(",").map(Number);
-  const kind = focusKind();
+  const [originM, originT] = (view.selOrigin ?? `${view.m},${view.t}`).split(",").map(Number);
+  const kind = kindFor(originM, originT);
   if (kind !== "playable") {
     view.notice =
       kind === "historical"
-        ? `${boardName(view.m, view.t)} is in the past and read-only — moves only count on a present board that still needs one.`
+        ? `${boardName(originM, originT)} is in the past and read-only — moves only count on a present board that still needs one.`
         : game.canSubmitTurn()
           ? "No moves to play here — submit your turn."
           : "No moves to play here — pick a board needing a move.";
     return; // keep the selection: never fail silently
   }
   const before = timelineMaxMap();
-  const originM = view.m;
-  const mv = game.applyMove(coord(fx, fy), to);
+  const mv = game.applyMove((game.isTimeTravel ? [fx, fy, originM, originT] : [fx, fy]) as Coord, to);
   if (!mv) {
     view.notice = "That move is not legal here — it may leave a king in check. Pick another target.";
     return; // keep the selection so the player can retry
@@ -222,7 +252,7 @@ function playTarget(i: number): void {
   let destM: number | null = null;
   if (!game.isTimeTravel) {
     view.lastByBoard["0,0"] = [fromIdx, toIdx];
-  } else if (to.length < 4 || (to[2] === originM && to[3] === view.t)) {
+  } else if (to.length < 4 || (to[2] === originM && to[3] === originT)) {
     // standard move: the timeline advanced in place, so both squares show on its new present board
     view.lastByBoard[`${originM},${maxT(originM)}`] = [fromIdx, toIdx];
   } else {
@@ -300,6 +330,18 @@ function stepM(d: number): void {
 
 function focusBoard(m: number, t: number): void {
   if (!nodeAt(m, t)) return;
+  if (view.selected) {
+    // Timeline-strip / atlas clicks keep a live selection: show its targets
+    // on the newly focused board, or explain that it has none there.
+    const has = view.targets.some((k) => {
+      const c = k.split(",").map(Number);
+      return !game.isTimeTravel || (c[2] === m && c[3] === t);
+    });
+    view.m = m;
+    view.t = t;
+    view.notice = has ? null : `${selectedLabel()} has no targets on ${boardName(m, t)} — selection kept.`;
+    return;
+  }
   view.m = m;
   view.t = t;
   view.notice = null;
@@ -410,7 +452,7 @@ function render(): void {
   overState = over;
   const checkBoardsList = inCheck ? g.checkBoards(g.currentPlayer) : [];
   let selIdx: number | null = null;
-  if (view.selected) {
+  if (view.selected && (!tt || !view.selOrigin || view.selOrigin === `${view.m},${view.t}`)) {
     const [x, y] = view.selected.split(",").map(Number);
     selIdx = x + 8 * y;
   }
@@ -454,9 +496,18 @@ function render(): void {
     (id) => `<option value="${id}"${id === g.variantId ? " selected" : ""}>${esc(VARIANTS[id].name)}</option>`,
   ).join("");
 
+  const crossSel = tt && !!view.selOrigin && view.selOrigin !== `${view.m},${view.t}`;
+  const hereCount = view.targets.filter((k) => {
+    const c = k.split(",").map(Number);
+    return !tt || (c[2] === view.m && c[3] === view.t);
+  }).length;
+  const jumpCount = view.targets.length - hereCount;
+  const selHintHtml = view.selected
+    ? `<div class="selhint">${esc(selectedLabel())} · ${hereCount} here · ${jumpCount} jump target${jumpCount === 1 ? "" : "s"}</div>`
+    : "";
   const targetHtml = view.targets
     .map((k, i) => ({ i, c: k.split(",").map(Number) }))
-    .filter(({ c }) => !tt || c[2] !== view.m || c[3] !== view.t) // same-board targets are dots on the board; only time-travel jumps need a list
+    .filter(({ c }) => crossSel || !tt || c[2] !== view.m || c[3] !== view.t) // same-board targets are dots; jumps need a list, and cross-board targets get both
     .map(({ i, c }) => `<button class="tbtn" data-act="play:${i}">${tt ? `${sqName(c[0], c[1])} @ m${c[2]}·t${c[3]}` : sqName(c[0], c[1])}</button>`)
     .join("");
 
@@ -525,6 +576,7 @@ function render(): void {
       </div>
       ${navHtml}
       ${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, labels: true, sqAttr: true, cls: "focus" })}
+      ${selHintHtml}
       ${timelineStripHtml()}
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
@@ -538,6 +590,38 @@ function render(): void {
 }
 
 // ---------------------------------------------------------------- events
+
+interface DragState { x: number; y: number; piece: number; pointerId: number; startX: number; startY: number; active: boolean; wasSelected: boolean }
+let drag: DragState | null = null;
+let dragGhost: HTMLElement | null = null;
+let suppressNextClick = false;
+let suppressClickUntil = 0;
+
+function squareFromPoint(clientX: number, clientY: number): { x: number; y: number } | null {
+  const svg = document.querySelector(".board.focus");
+  if (!svg) return null;
+  const r = svg.getBoundingClientRect();
+  if (clientX < r.left || clientX >= r.right || clientY < r.top || clientY >= r.bottom) return null;
+  return { x: Math.floor(((clientX - r.left) / r.width) * 8), y: 7 - Math.floor(((clientY - r.top) / r.height) * 8) };
+}
+
+function cleanupDrag(): void {
+  dragGhost?.remove();
+  dragGhost = null;
+  document.querySelector(".board.focus")?.classList.remove("dragging");
+  document.querySelectorAll(".sq.dragover").forEach((el) => el.classList.remove("dragover"));
+}
+
+function cancelDrag(clear: boolean, suppress = true): void {
+  if (!drag) return;
+  cleanupDrag();
+  drag = null;
+  if (suppress) {
+    suppressNextClick = true;
+    suppressClickUntil = Date.now() + 600;
+  }
+  if (clear) clearSel();
+}
 
 function handleAct(act: string): void {
   if (act === "new") fresh(game.variantId);
@@ -559,6 +643,11 @@ function boot(): void {
   load();
   const app = document.getElementById("app")!;
   app.addEventListener("click", (e) => {
+    if (suppressNextClick && Date.now() < suppressClickUntil) {
+      suppressNextClick = false;
+      return; // the click that ends a drag / drag-arming tap is already handled
+    }
+    suppressNextClick = false;
     const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-sq],[data-board]") as HTMLElement | null;
     if (!el) return;
     if (el.dataset.act) handleAct(el.dataset.act);
@@ -571,6 +660,80 @@ function boot(): void {
     }
     save();
     render();
+  });
+  app.addEventListener("pointerdown", (e) => {
+    if (drag || overState || focusKind() !== "playable") return;
+    const gEl = (e.target as HTMLElement | null)?.closest?.(".board.focus [data-sq]") as HTMLElement | null;
+    if (!gEl?.dataset.sq) return;
+    if (view.selected && view.selOrigin && view.selOrigin !== `${view.m},${view.t}`) return; // cross-board: clicks are handled as jump/notice, never a new drag
+    const [x, y] = gEl.dataset.sq.split(",").map(Number);
+    const piece = game.getPiece(coord(x, y)) as number;
+    if (!piece || pieceColor(piece) !== game.currentPlayer) return;
+    const tg = game.targets(coord(x, y));
+    if (!tg?.length) return;
+    const wasSelected = view.selected === `${x},${y}`;
+    view.selected = `${x},${y}`;
+    view.selOrigin = `${view.m},${view.t}`;
+    view.targets = tg.map((c) => c.join(","));
+    view.notice = null;
+    drag = { x, y, piece, pointerId: e.pointerId, startX: e.clientX, startY: e.clientY, active: false, wasSelected };
+    render();
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    if (!drag.active && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 6) return;
+    if (!drag.active) {
+      drag.active = true;
+      const svg = document.querySelector(".board.focus");
+      svg?.classList.add("dragging");
+      try { (svg as Element & { setPointerCapture?: (id: number) => void })?.setPointerCapture?.(e.pointerId); } catch { /* capture is best-effort */ }
+      dragGhost = document.createElement("div");
+      dragGhost.className = `drag-ghost ${pieceColor(drag.piece) === 0 ? "w" : "b"}`;
+      dragGhost.textContent = glyph(drag.piece);
+      document.body.appendChild(dragGhost);
+    }
+    if (dragGhost) {
+      dragGhost.style.left = `${e.clientX}px`;
+      dragGhost.style.top = `${e.clientY}px`;
+    }
+    const sq = squareFromPoint(e.clientX, e.clientY);
+    const sqKey = sq ? `${sq.x},${sq.y}` : null;
+    const isTarget = !!sq && view.targets.includes(coord(sq.x, sq.y).join(","));
+    document.querySelectorAll<HTMLElement>(".board.focus [data-sq]").forEach((el) => {
+      el.classList.toggle("dragover", isTarget && el.dataset.sq === sqKey);
+    });
+  });
+  window.addEventListener("pointerup", (e) => {
+    if (!drag || e.pointerId !== drag.pointerId) return;
+    const d = drag;
+    const drop = d.active ? squareFromPoint(e.clientX, e.clientY) : null;
+    cleanupDrag();
+    drag = null;
+    suppressNextClick = true;
+    suppressClickUntil = Date.now() + 600;
+    if (d.active) {
+      if (drop) {
+        const idx = view.targets.indexOf(coord(drop.x, drop.y).join(","));
+        if (idx >= 0) playTarget(idx);
+        else if (drop.x !== d.x || drop.y !== d.y) {
+          clearSel();
+          view.notice = "Drag cancelled — drop on a highlighted square to move.";
+        } // dropped back on its own square: drag cancelled, selection kept
+      } else {
+        clearSel();
+      }
+    } else if (d.wasSelected) {
+      clearSel(); // plain tap on the already-selected piece toggles it off, as click-click did
+    }
+    save();
+    render();
+  });
+  window.addEventListener("pointercancel", () => {
+    if (drag?.active) {
+      cancelDrag(true);
+      save();
+      render();
+    } else drag = null;
   });
   app.addEventListener("change", (e) => {
     const el = e.target as HTMLElement;
@@ -585,6 +748,17 @@ function boot(): void {
     const tag = (ev.target as HTMLElement | null)?.tagName;
     if (tag === "SELECT" || tag === "INPUT") return;
     const k = ev.key;
+    if (k === "Escape") {
+      if (drag) cancelDrag(drag.active, false);
+      else if (view.selected) {
+        clearSel();
+        view.notice = null;
+      } else return;
+      ev.preventDefault();
+      save();
+      render();
+      return;
+    }
     if (k === "ArrowLeft") stepT(-1);
     else if (k === "ArrowRight") stepT(1);
     else if (k === "ArrowUp") stepM(-1);

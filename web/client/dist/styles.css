@@ -103,6 +103,13 @@ main { display: grid; gap: 14px; grid-template-columns: minmax(0, 1fr); }
 .pc.b { fill: #161512; stroke: #f8f8f8; }
 .lb { font-size: 0.2px; fill: var(--fg); opacity: 0.55; pointer-events: none; }
 
+.selhint { align-self: center; min-height: 1.2em; font-size: 0.85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.board.focus.dragging { touch-action: none; }
+.sq.dragover rect { fill: #829769; }
+.drag-ghost { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -55%); font-size: 56px; line-height: 1; }
+.drag-ghost.w { color: #f8f8f8; text-shadow: 0 0 3px #161512, 0 2px 6px rgba(0, 0, 0, 0.5); }
+.drag-ghost.b { color: #161512; text-shadow: 0 0 3px #f8f8f8, 0 2px 6px rgba(0, 0, 0, 0.5); }
+
 .targets { display: flex; flex-wrap: wrap; gap: 6px; min-height: 1.4em; }
 .tbtn { font-size: 0.82rem; }
 
