@@ -28,16 +28,16 @@ const GLYPH: Record<number, string> = {
   29: "\u265F",
 };
 
-/** White = outlined glyph (codepoint - 6), black = solid. */
+/** Both colours use the solid glyph; CSS (.pc.w / .pc.b) paints fill + outline. */
 export function glyph(piece: number): string {
-  const g = GLYPH[pieceType(piece)] ?? "\u265F";
-  return pieceColor(piece) === 0 ? String.fromCodePoint(g.codePointAt(0)! - 6) : g;
+  return GLYPH[pieceType(piece)] ?? "\u265F";
 }
 
 export interface BoardOpts {
   pieces: ArrayLike<number>;
   /** square index x + 8y */
   selected?: number | null;
+  last?: Set<number> | null;
   targets?: Set<number> | null;
   captures?: Set<number> | null;
   check?: number | null;
@@ -56,12 +56,17 @@ export function boardSvg(o: BoardOpts): string {
       const vy = 7 - y;
       let cls = "sq" + ((x + y) % 2 === 1 ? " d" : " l");
       if (o.selected === i) cls += " sel";
+      if (o.last && o.last.has(i)) cls += " last";
       if (o.targets && o.targets.has(i)) cls += " tgt";
       if (o.check === i) cls += " chk";
       const attr = o.sqAttr ? ` data-sq="${x},${y}"` : "";
       parts.push(`<g class="${cls}"${attr}><rect x="${x}" y="${vy}" width="1" height="1"/>`);
-      if (o.captures && o.captures.has(i)) {
-        parts.push(`<polygon class="capmark" points="${x + 1},${vy} ${x + 1},${vy + 0.42} ${x + 0.58},${vy}"/>`);
+      if (o.targets && o.targets.has(i)) {
+        parts.push(
+          o.captures && o.captures.has(i)
+            ? `<circle class="capring" cx="${x + 0.5}" cy="${vy + 0.5}" r="0.44"/>`
+            : `<circle class="tgt-dot" cx="${x + 0.5}" cy="${vy + 0.5}" r="0.13"/>`,
+        );
       }
       if (p) {
         parts.push(

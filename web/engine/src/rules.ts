@@ -207,6 +207,21 @@ export class Rules {
     return out.length ? out : null;
   }
 
+  /** Royalty coords of `player` in check, under the same own-board rule as isPlayerInCheck. */
+  checkedRoyalty(mv: MultiverseLike, player: number): Coord[] {
+    const royalty = mv.getRoyalty();
+    if (!royalty) return [];
+    const out: Coord[] = [];
+    for (const coord of royalty) {
+      const piece = mv.getPieceAt(coord);
+      if (piece === 0 || pieceColor(piece) !== player) continue;
+      if (this.getCheckingCoordinates(mv, coord) === null) continue;
+      if (mv.isPlayersBoard(coord, player) && mv.timeTravel) continue;
+      out.push(coord.slice());
+    }
+    return out;
+  }
+
   getCheckingCoordinates(mv: MultiverseLike, kingCoord: Coord | null): Coord[] | null {
     if (!kingCoord) return null;
     const valid = this.possibleChecking(mv, kingCoord);

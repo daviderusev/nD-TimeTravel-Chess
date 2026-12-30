@@ -7,11 +7,11 @@ test("sqName maps coordinates to algebraic squares", () => {
   expect(sqName(4, 3)).toBe("e4");
 });
 
-test("glyph: white uses outlined glyphs, black solid", () => {
-  expect(glyph(1)).toBe("\u2654"); // white king (outlined)
-  expect(glyph(65)).toBe("\u265A"); // black king (solid)
-  expect(glyph(6)).toBe("\u2659"); // white pawn
-  expect(glyph(70)).toBe("\u265F"); // black pawn
+test("glyph: solid glyph for both colours (CSS paints .pc.w / .pc.b)", () => {
+  expect(glyph(1)).toBe("\u265A"); // king glyph, both colours
+  expect(glyph(65)).toBe("\u265A");
+  expect(glyph(6)).toBe("\u265F"); // pawn glyph, both colours
+  expect(glyph(70)).toBe("\u265F");
 });
 
 test("boardSvg draws 64 squares, pieces only where occupied, and data-sq when clickable", () => {
@@ -26,10 +26,14 @@ test("boardSvg draws 64 squares, pieces only where occupied, and data-sq when cl
   expect(svg).toContain('class="lb"');
 });
 
-test("boardSvg marks capture targets with a corner mark and check with a class", () => {
+test("boardSvg marks targets (dot / capture ring), last move and check", () => {
   const pieces = new Array(64).fill(0);
   pieces[4 + 8 * 7] = 65; // black king e8
   const svg = boardSvg({ pieces, targets: new Set([4 + 8 * 7]), captures: new Set([4 + 8 * 7]), check: 4 + 8 * 7 });
-  expect(svg).toContain("capmark");
+  expect(svg).toContain("capring");
   expect(svg).toContain('class="sq d tgt chk"');
+  const svg2 = boardSvg({ pieces, targets: new Set([0]) });
+  expect(svg2).toContain("tgt-dot");
+  const svg3 = boardSvg({ pieces, last: new Set([4]) });
+  expect(svg3).toContain('class="sq l last"');
 });

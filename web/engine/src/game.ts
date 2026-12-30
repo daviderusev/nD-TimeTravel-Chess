@@ -3,7 +3,7 @@ import { Rules, type Click, type Move } from "./rules";
 import { MVTime, Singularity, type MultiverseLike, type PendingBoard } from "./multiverse";
 import { buildWesternPalette } from "./palette";
 import type { Coord, Dims } from "./types";
-import { PIECE_COUNT } from "./types";
+import { PIECE_COUNT, pieceColor } from "./types";
 import { VARIANTS, type VariantDef } from "./variants";
 
 export interface GameOptions {
@@ -14,6 +14,20 @@ export interface GameOptions {
   isTimeTravel?: boolean;
   useForwardLateral?: boolean;
   allowPromotion?: boolean;
+}
+
+export interface GameOver {
+  /** winning player, or null for a draw */
+  winner: 0 | 1 | null;
+  reason: "checkmate" | "stalemate";
+  /** player to move who has no submittable turn */
+  player: number;
+}
+
+export interface CheckBoard {
+  m: number;
+  t: number;
+  coord: Coord;
 }
 
 interface UndoPoint {
@@ -47,9 +61,12 @@ export class Game {
     if (!v) throw new Error(`unknown variant '${opts.variant}'`);
     this.variantId = v.id;
     this.name = v.name;
-    this.dims = (opts.dims ?? v.dims).slice();
-    this.timeIndex = opts.timeIndex ?? v.timeIndex;
     this.isTimeTravel = opts.isTimeTravel ?? v.isTimeTravel;
+    const givenDims = (opts.dims ?? v.dims).slice();
+    // a flat game (isTimeTravel:false) must use spatial dims only — a 4D variant
+    // forced flat would otherwise generate time/timeline target offsets on a 2D board
+    this.dims = this.isTimeTravel || givenDims.length <= 2 ? givenDims : givenDims.slice(0, 2);
+    this.timeIndex = opts.timeIndex ?? (this.isTimeTravel ? v.timeIndex : 2);
     const setup = opts.setup ?? v.setup;
     const dims = this.dims;
     this.initialSetup = setup.slice();
@@ -103,6 +120,82 @@ export class Game {
     return this.rules.isPlayerInCheck(this.mv, player);
   }
 
+  /** Boards on which `player`'s king is in check (same rule as isInCheck). */
+  checkBoards(player: number = this.currentPlayer): CheckBoard[] {
+    const seen = new Set<string>();
+    const out: CheckBoard[] = [];
+    for (const coord of this.rules.checkedRoyalty(this.mv, player)) {
+      const m = coord[2] ?? 0;
+      const t = coord[3] ?? 0;
+      const k = `${m},${t}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({ m, t, coord });
+    }
+    return out;
+  }
+
+  /**
+   * Game-over rule, evaluated only at the start of a turn (no pending moves):
+   * the player to move must find a sequence of one move per board in
+   * pendingBoards(player) after which canSubmitTurn() holds (all required
+   * boards played, not in check). If no such sequence exists, a player who
+   * is in check loses by checkmate; a player who is not in check draws by
+   * stalemate (no legal move). The search is budgeted: if the budget runs
+   * out the position is treated as not over, never as mate.
+   */
+  gameOver(): GameOver | null {
+    if (this.pendingMoves.length) return null;
+    const player = this.currentPlayer;
+    if (this.hasSubmittableTurn(player)) return null;
+    return this.isInCheck(player)
+      ? { winner: (1 - player) as 0 | 1, reason: "checkmate", player }
+      : { winner: null, reason: "stalemate", player };
+  }
+
+  private legalMovesForBoard(board: PendingBoard, player: number): { from: Coord; to: Coord }[] {
+    const node = this.mv.getNode(board.m, board.t);
+    if (!node) return [];
+    const width = this.dims[0] || 8;
+    const out: { from: Coord; to: Coord }[] = [];
+    for (let i = 0; i < node.pieces.length; i++) {
+      const piece = (node.pieces[i] ?? 0) | 0;
+      if (piece <= 0 || pieceColor(piece) !== player) continue;
+      const from: Coord = this.isTimeTravel
+        ? [i % width, Math.floor(i / width), board.m, board.t]
+        : [i % width, Math.floor(i / width)];
+      const targets = this.targets(from);
+      if (!targets) continue;
+      for (const to of targets) if (this.canMakeMove(from, to)) out.push({ from, to });
+    }
+    return out;
+  }
+
+  private hasSubmittableTurn(player: number): boolean {
+    let budget = 4000;
+    let inconclusive = false;
+    const initial = this.pendingBoards(player).length;
+    const maxDepth = initial === 0 ? 0 : initial + 2;
+    const dfs = (depth: number): boolean => {
+      if (inconclusive) return true;
+      if (budget-- <= 0) { inconclusive = true; return true; }
+      if (this.currentPlayer !== player) return true; // auto-submitted (single-board variants)
+      if (this.canSubmitTurn()) return true;
+      if (depth >= maxDepth) return false;
+      const pending = this.pendingBoards(player);
+      if (!pending.length) return false;
+      for (const cand of this.legalMovesForBoard(pending[0], player)) {
+        if (!this.applyMove(cand.from, cand.to)) continue;
+        const ok = dfs(depth + 1);
+        this.undo();
+        if (ok || inconclusive) return true;
+      }
+      return false;
+    };
+    const found = dfs(0);
+    return inconclusive || found;
+  }
+
   canMakeMove(from: Coord, to: Coord): Move | null {
     const pieceFrom = this.mv.getPieceAt(from);
     if (pieceFrom <= 0) return null;
@@ -143,7 +236,12 @@ export class Game {
     this.pushUndo();
     this.pendingMoves.push(move);
     this.mv.applyMove(move.commands);
-    if (this.autoSubmit) this.submitTurn();
+    if (this.autoSubmit && !this.submitTurn()) {
+      // flat/auto-submit variants play one move per turn: a move that leaves the
+      // mover's king in check can never be submitted, so it is not a legal move
+      this.undo();
+      return null;
+    }
     return move;
   }
 
