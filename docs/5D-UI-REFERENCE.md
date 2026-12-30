@@ -72,3 +72,51 @@ the 5D Chess Wiki tutorial, gameplay.tips / Steam guide, FirePlank's
   piece = dark fill + light outline.
 - Chrome: quiet grey background, green accent (`#629924`), tabular numerals
   for move lists, compact uppercase section labels.
+
+## How other 5D chess implementations present the game
+
+- **5D Chess Lab** (FirePlank) — `V` cycles views: **flat** (one board at a
+  time), **Parallel** (timelines one behind another), **History** (a
+  timeline's turns one behind another). `U` flip, `P` go to present, `0` fit
+  all boards. Drag / wheel / pinch to pan and zoom; double-click a board to
+  zoom. A **`!` beside a board** shows the check you would be in there.
+  Click a piece then a square = move; play every board you must, then submit.
+  Keyboard: ←→ previous/next action, Backspace undo, F submit, L load game.
+- **5DC OL** (ForkKILLET) — record panel with cursor navigation, **minimap**,
+  **XT / YT axis views** (2D projections: file×time, rank×time), custom side
+  panels, clocks per timeline, "move-range previews on active boards".
+- **Official game (Thunkspace)** — when a piece that can travel time is
+  selected, **History View / Parallel View buttons** appear and hide the
+  boards you cannot reach ("makes it a bit clearer"); clicking red **`!`**
+  check markers shows which piece checks which king; yellow = spatial
+  departure/arrival, periwinkle = time-travel departure/entry, blue = travel
+  points; "every past move is visible at all times, with highlights and
+  arrows"; you may **undo multiple moves while your turn is still open** and
+  try moves just to see what they do; cycle boards (Tab) highlights boards you
+  still must play.
+- **5d-chess-js** (Alexbay / adri326) — engine library, not UI, but its terms
+  match ours: full board = all timelines × turns × boards; action = a turn.
+
+## Higher-dimensional representation analogies (5D Rubik's cube)
+
+- **MagicCube4D / MagicCube5D** (Roice Nelson): central (Schlegel) projection
+  — "a shadow of a shadow"; separate 4D and 5D projection distances; rotate
+  the view in any plane (select 2 axes); zoom. Wikipedia calls turning
+  cubies/stickers off or highlighting chosen ones "an essential feature".
+- **Unfolded net**: MagicCube4D's browser port lays the hypercube out as a
+  "solid cross" so all 8 cells are normal cubes visible at once, next to the
+  projection — **multi-view**: same puzzle in up to 3 panes at once, twist in
+  one and every pane turns, hover a sticker and it lights up in all of them.
+- **Slicing**: spatial slicing (put slices next to each other) and time
+  slicing (consecutive slices) are the standard way to flatten one dimension.
+- Take-aways for 5D chess on a 2D screen:
+  - the T×L grid of boards *is* the slice/net view — all boards, no
+    foreshortening (what we call the Multiverse view);
+  - the focus board is "zoom to a cell";
+  - **linked views** (hover/select highlights in every pane — board, rails,
+    minimap, move list);
+  - **isolation/filters** (hide unreachable boards, dim the rest) beat
+    shrinking everything;
+  - **camera controls**: pan / zoom / fit-all, "go to present" button;
+  - high-dimensional puzzles stay usable by a small set of orthogonal moves
+    (here: step T, step L, next board) plus one overview.

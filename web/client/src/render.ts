@@ -81,16 +81,12 @@ export function boardSvg(o: BoardOpts): string {
             : `<circle class="tgt-dot" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.13"/>`,
         );
       }
-      if (p) {
-        if (pieceType(p) === 30) {
-          parts.push(
-            `<circle class="ghost-ring" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.34"/><text class="ghost-txt" x="${vx + 0.5}" y="${vy + 0.56}" text-anchor="middle">e.p.</text>`,
-          );
-        } else {
-          parts.push(
-            `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
-          );
-        }
+      if (p && pieceType(p) !== 30) {
+        // Ghost pawns (type 30) are engine bookkeeping for en passant, never a
+        // visible piece: a pawn that can capture one gets a normal target dot there.
+        parts.push(
+          `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
+        );
       }
       parts.push(`</g>`);
     }

@@ -16,13 +16,15 @@ test("glyph: solid glyph for both colours (CSS paints .pc.w / .pc.b)", () => {
   expect(glyph(94)).toBe("");
 });
 
-test("boardSvg draws a ghost pawn as a dashed e.p. ring, not a pawn", () => {
+test("boardSvg never draws a ghost pawn: type 30 is invisible on every board", () => {
   const pieces = new Array(64).fill(0);
   pieces[4 + 8 * 2] = 30; // ghost pawn e3
+  pieces[4 + 8 * 1] = 6; // a real pawn e2, for contrast
   const svg = boardSvg({ pieces });
-  expect(svg).toContain("ghost-ring");
-  expect(svg).toContain("e.p.");
-  expect(svg).not.toContain('class="pc ');
+  expect(svg).not.toContain("ghost-ring");
+  expect(svg).not.toContain("ghost-txt");
+  expect(svg).not.toContain("e.p.");
+  expect((svg.match(/<text class="pc /g) ?? []).length).toBe(1); // only the real pawn
 });
 
 test("boardSvg draws 64 squares, pieces only where occupied, and data-sq when clickable", () => {
