@@ -77,6 +77,7 @@ function stripCore(
   from: Coord,
   to: Coord,
   timeIndex: number,
+  skipCell?: (coord: Coord) => boolean,
 ): number[] | null {
   if (!from || !to) return null;
   const n = Math.min(from.length, to.length);
@@ -102,7 +103,11 @@ function stripCore(
   const sentinel = from.slice();
   for (let i = 0; i < steps; i++) {
     for (let j = 0; j < offset.length; j++) sentinel[j] = from[j] + offset[j] * (i + 1);
-    if (hasBoardAt(from)) strip[i] = getPieceAt(sentinel);
+    if (skipCell && skipCell(sentinel)) {
+      strip[i] = 0; // non-square: never blocks (see MVTime.getStrip, G4)
+    } else if (hasBoardAt(from)) {
+      strip[i] = getPieceAt(sentinel);
+    }
   }
   return strip;
 }
@@ -416,12 +421,26 @@ export class MVTime implements MultiverseLike {
   // ---- moves ---------------------------------------------------------------
 
   getStrip(from: Coord, to: Coord, timeIndex: number): number[] | null {
+    // G4 (official, Wikipedia: sliders "consider only own-colour boards"):
+    // a slider's path considers only boards of the colour of the board it
+    // moves FROM — for a legal move that is the mover's own colour, since
+    // pieces only ever move from their own boards. Cells on opponent-colour
+    // boards and cells on missing boards are non-squares: they never block,
+    // whatever piece sits there. Cells on same-colour boards block normally.
+    // Anchoring on the from-board (not the piece) also keeps attack
+    // evaluation correct: an enemy rook sitting on YOUR board still has its
+    // same-board path blocked by intervening pieces (castling K4, check).
+    const parity = from[from.length - 1] % 2;
     return stripCore(
       (c) => this.getPieceAt(c),
       (c) => this.getBoardFromCoordinate(c) !== null,
       from,
       to,
       timeIndex,
+      (c) => {
+        const node = this.nodeAt(c);
+        return !node || c[c.length - 1] % 2 !== parity;
+      },
     );
   }
 
