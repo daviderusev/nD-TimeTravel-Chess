@@ -57,6 +57,7 @@ export interface MultiverseLike {
   isBoardActive(coord: Coord): boolean;
   countPlayersActiveBoards(player: number): number;
   boardsNeedingMove(player: number): PendingBoard[];
+  optionalBoards(player: number): PendingBoard[];
   getPlayableNodes(player: number): MVNodeState[] | null;
   getStrip(from: Coord, to: Coord, timeIndex: number): number[] | null;
   getRoyalty(): Coord[] | null;
@@ -354,6 +355,24 @@ export class MVTime implements MultiverseLike {
     return out;
   }
 
+  /**
+   * Playable boards of an active timeline in the FUTURE (right of the present)
+   * where it is `player`'s turn: optional moves the player may still make
+   * before submitting (GameInstance "playable boards further on").
+   */
+  optionalBoards(player: number): PendingBoard[] {
+    const mMax = this.calculatePresentWidth();
+    const present = this.calculatePresentTime();
+    const out: PendingBoard[] = [];
+    for (const [m, maxT] of this.timelineMaxT) {
+      const node = this.getNode(m, maxT);
+      if (node && node.t > present && Math.abs(m) <= mMax && this.isTimePlayers(node.t, player)) {
+        out.push({ m, t: node.t });
+      }
+    }
+    return out;
+  }
+
   getPlayableNodes(player: number): MVNodeState[] | null {
     const out: MVNodeState[] = [];
     const idx = (mm: number) => mm < 0 ? Math.abs(mm) * 2 - 1 : Math.abs(mm) * 2;
@@ -588,6 +607,10 @@ export class Singularity implements MultiverseLike {
 
   boardsNeedingMove(_player: number): PendingBoard[] {
     return [{ m: 0, t: 0 }];
+  }
+
+  optionalBoards(_player: number): PendingBoard[] {
+    return [];
   }
 
   getPlayableNodes(_player: number): MVNodeState[] | null {

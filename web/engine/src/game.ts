@@ -14,6 +14,12 @@ export interface GameOptions {
   isTimeTravel?: boolean;
   useForwardLateral?: boolean;
   allowPromotion?: boolean;
+  /**
+   * UI convenience: submit the turn automatically as soon as the move leaves
+   * nothing required to play and no optional board to move on (default false —
+   * the reference engine keeps submission explicit).
+   */
+  autoSubmitTurn?: boolean;
 }
 
 export interface GameOver {
@@ -44,6 +50,7 @@ export class Game {
   readonly timeIndex: number;
   readonly isTimeTravel: boolean;
   readonly autoSubmit: boolean;
+  readonly autoSubmitTurn: boolean;
   readonly mv: MultiverseLike;
   readonly rules: Rules;
 
@@ -86,6 +93,7 @@ export class Game {
       allowDrops: false,
     });
     this.autoSubmit = !this.isTimeTravel;
+    this.autoSubmitTurn = opts.autoSubmitTurn ?? false;
   }
 
   // ---- queries -------------------------------------------------------------
@@ -236,13 +244,27 @@ export class Game {
     this.pushUndo();
     this.pendingMoves.push(move);
     this.mv.applyMove(move.commands);
-    if (this.autoSubmit && !this.submitTurn()) {
-      // flat/auto-submit variants play one move per turn: a move that leaves the
-      // mover's king in check can never be submitted, so it is not a legal move
-      this.undo();
-      return null;
+    if (this.autoSubmit) {
+      if (!this.submitTurn()) {
+        // flat/auto-submit variants play one move per turn: a move that leaves the
+        // mover's king in check can never be submitted, so it is not a legal move
+        this.undo();
+        return null;
+      }
+    } else if (
+      this.autoSubmitTurn &&
+      this.canSubmitTurn() &&
+      this.optionalBoards(this.currentPlayer).length === 0
+    ) {
+      // the move completed the turn: nothing left to play and no optional board
+      this.submitTurn();
     }
     return move;
+  }
+
+  /** Playable future boards where the side to move may still play this turn (optional moves). */
+  optionalBoards(player: number = this.currentPlayer): PendingBoard[] {
+    return this.mv.optionalBoards(player);
   }
 
   /** Finish the turn when every active board has a move and the player is not in check. */

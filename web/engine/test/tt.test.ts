@@ -105,3 +105,19 @@ test("TT: undo restores the multiverse exactly", () => {
   expect(g.pendingMoves.length).toBe(0);
   expect(g.getPiece([5, 2, 0, 1])).toBe(-1); // node (0,1) is gone
 });
+
+test("autoSubmitTurn: the last required move submits the turn by itself", () => {
+  const g = createGame({ variant: "tt-standard", autoSubmitTurn: true });
+  g.applyMove([6, 0, 0, 0], [5, 2, 0, 0]); // 1. Nf3 — the only board this turn
+  expect(g.currentPlayer).toBe(1);
+  expect(g.pendingMoves.length).toBe(0);
+  expect(g.turns.length).toBe(1);
+  g.applyMove([6, 7, 0, 1], [5, 5, 0, 1]); // 1... Nf6
+  expect(g.currentPlayer).toBe(0);
+  expect(g.turns.length).toBe(2);
+  // default stays explicit (reference engine semantics)
+  const h = createGame({ variant: "tt-standard" });
+  h.applyMove([6, 0, 0, 0], [5, 2, 0, 0]);
+  expect(h.currentPlayer).toBe(0);
+  expect(h.canSubmitTurn()).toBe(true);
+});

@@ -45,7 +45,7 @@ const SAVE_KEY = "ndchess:v1";
 // ---------------------------------------------------------------- state helpers
 
 function fresh(variantId: string): void {
-  game = createGame({ variant: variantId });
+  game = createGame({ variant: variantId, autoSubmitTurn: true });
   overState = null;
   view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, lastByBoard: {}, lastAction: null, illegal: null, notice: null };
   ensureFocus();
@@ -77,7 +77,7 @@ function load(): void {
     if (raw) {
       const s = JSON.parse(raw);
       if (s && typeof s.variant === "string" && VARIANTS[s.variant]) {
-        game = createGame({ variant: s.variant });
+        game = createGame({ variant: s.variant, autoSubmitTurn: true });
         game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
         view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: !!s.flipped, lastByBoard: {}, lastAction: null, illegal: null, notice: null };
         ensureFocus();
