@@ -7,6 +7,23 @@ export function sqName(x: number, y: number): string {
   return FILES[x] + (y + 1);
 }
 
+/** Camera sizing model (pure, golden-tested). Fit: one cell is capped at
+ *  340px, floored at 120px by width, then shrunk (floor 72px) until the
+ *  whole grid — 44px timeline label, axis header (~28px) and per-cell tag
+ *  overhead (~34px) included — also fits the pane height. */
+export function fitCellPx(paneW: number, paneH: number, cols: number, rows: number, gap: number): number {
+  let cell = Math.min(340, Math.floor((paneW - 16 - 44 - (cols - 1) * gap) / cols));
+  cell = Math.max(120, cell);
+  const totalH = 28 + rows * (cell + 34) + (rows - 1) * gap;
+  if (totalH > paneH - 8) cell = Math.max(72, Math.floor((paneH - 8 - 28 - (rows - 1) * gap) / rows) - 34);
+  return cell;
+}
+
+/** Zoom-to-board: the board fits the pane on BOTH axes, never above 640px. */
+export function zoomCellPx(paneW: number, paneH: number): number {
+  return Math.max(120, Math.min(paneW - 24, paneH - 120, 640));
+}
+
 const GLYPH: Record<number, string> = {
   1: "\u265A", // king
   2: "\u265B", // queen

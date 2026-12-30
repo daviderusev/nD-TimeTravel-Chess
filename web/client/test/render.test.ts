@@ -1,5 +1,19 @@
 import { test, expect } from "bun:test";
-import { boardSvg, glyph, sqName } from "../src/render";
+import { boardSvg, fitCellPx, glyph, sqName, zoomCellPx } from "../src/render";
+
+test("fitCellPx: a single board is capped at 340px and fits both axes", () => {
+  expect(fitCellPx(570, 800, 1, 1, 20)).toBe(340); // 570px split-view pane: NOT 540
+  expect(fitCellPx(390, 700, 1, 1, 12)).toBe(330); // 390px phone: board + 44px label = pane
+  expect(fitCellPx(1600, 900, 3, 2, 20)).toBe(340); // wide desktop still capped
+  expect(fitCellPx(570, 800, 6, 1, 20)).toBe(120); // many columns: width floor
+  expect(fitCellPx(1200, 600, 2, 4, 20)).toBe(92); // tall grid shrinks until it fits vertically
+});
+
+test("zoomCellPx: zoomed board fits pane width and height, max 640", () => {
+  expect(zoomCellPx(570, 800)).toBe(546);
+  expect(zoomCellPx(1600, 1000)).toBe(640);
+  expect(zoomCellPx(390, 500)).toBe(366);
+});
 
 test("sqName maps coordinates to algebraic squares", () => {
   expect(sqName(0, 0)).toBe("a1");
