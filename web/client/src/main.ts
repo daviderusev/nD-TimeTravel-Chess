@@ -18,7 +18,7 @@ import { boardSvg, glyph, sqName } from "./render";
 
 const PIECE_NAMES: Record<number, string> = { 1: "King", 2: "Queen", 3: "Bishop", 4: "Knight", 5: "Rook", 6: "Pawn" };
 
-interface LastAction { fx: number; fy: number; fm: number; ft: number; tx: number; ty: number; tm: number; tt: number; kind: "spatial" | "jump"; by: number }
+interface LastAction { fx: number; fy: number; fm: number; ft: number; tx: number; ty: number; tm: number; tt: number; kind: "spatial" | "jump"; by: number; hl?: Record<string, number[]> }
 
 interface View {
   m: number;
@@ -32,13 +32,15 @@ interface View {
   flipped: boolean;
   lastByBoard: Record<string, number[]>;
   lastAction: LastAction | null;
+  actions: LastAction[]; // one record per played ply, in play order; stays aligned as turns submit
+  selAction: number | null; // index into actions selected from the moves list, or null
   illegal: string | null; // "m,t" whose last attempted move was illegal (king left capturable)
   notice: string | null;
 }
 let overState: ReturnType<Game["gameOver"]> = null;
 
 let game: Game;
-let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, flipped: false, lastByBoard: {}, lastAction: null, illegal: null, notice: null };
+let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, flipped: false, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null };
 
 const SAVE_KEY = "ndchess:v1";
 
@@ -47,7 +49,7 @@ const SAVE_KEY = "ndchess:v1";
 function fresh(variantId: string): void {
   game = createGame({ variant: variantId, autoSubmitTurn: true });
   overState = null;
-  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, lastByBoard: {}, lastAction: null, illegal: null, notice: null };
+  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null };
   ensureFocus();
 }
 
@@ -79,7 +81,7 @@ function load(): void {
       if (s && typeof s.variant === "string" && VARIANTS[s.variant]) {
         game = createGame({ variant: s.variant, autoSubmitTurn: true });
         game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
-        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: !!s.flipped, lastByBoard: {}, lastAction: null, illegal: null, notice: null };
+        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: !!s.flipped, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null };
         ensureFocus();
         return;
       }
@@ -357,20 +359,24 @@ function playTarget(i: number): void {
   const fromIdx = fx + 8 * fy;
   const toIdx = to[0] + 8 * to[1];
   let destM: number | null = null;
+  const hl: Record<string, number[]> = {};
   if (!game.isTimeTravel) {
-    view.lastByBoard["0,0"] = [fromIdx, toIdx];
+    hl["0,0"] = [fromIdx, toIdx];
   } else if (to.length < 4 || (to[2] === originM && to[3] === originT)) {
     // standard move: the timeline advanced in place, so both squares show on its new present board
-    view.lastByBoard[`${originM},${maxT(originM)}`] = [fromIdx, toIdx];
+    hl[`${originM},${maxT(originM)}`] = [fromIdx, toIdx];
   } else {
     // time-travel move: from-square on the advanced origin board, to-square where the piece now sits
-    view.lastByBoard[`${originM},${maxT(originM)}`] = [fromIdx];
+    hl[`${originM},${maxT(originM)}`] = [fromIdx];
     const destT = to[3] + 1;
     destM = advancedM(before, destT, originM) ?? to[2];
-    view.lastByBoard[`${destM},${destT}`] = [toIdx];
+    hl[`${destM},${destT}`] = [toIdx];
   }
+  Object.assign(view.lastByBoard, hl);
   const laKind: LastAction["kind"] = !game.isTimeTravel || to.length < 4 || (to[2] === originM && to[3] === originT) ? "spatial" : "jump";
-  view.lastAction = { fx, fy, fm: originM, ft: originT, tx: to[0], ty: to[1], tm: game.isTimeTravel ? (laKind === "spatial" ? originM : (destM ?? to[2])) : 0, tt: game.isTimeTravel ? (laKind === "spatial" ? maxT(originM) : to[3] + 1) : 0, kind: laKind, by: mover };
+  view.lastAction = { fx, fy, fm: originM, ft: originT, tx: to[0], ty: to[1], tm: game.isTimeTravel ? (laKind === "spatial" ? originM : (destM ?? to[2])) : 0, tt: game.isTimeTravel ? (laKind === "spatial" ? maxT(originM) : to[3] + 1) : 0, kind: laKind, by: mover, hl };
+  view.actions.push(view.lastAction); // per-ply record; not cleared on submit, so indexes stay aligned with the moves list
+  view.selAction = null;
   view.illegal = null;
   view.notice = null;
   clearSel();
@@ -414,6 +420,8 @@ function goNextPending(): void {
 function doUndo(): void {
   if (!game.undo()) return;
   clearSel();
+  view.actions.pop();
+  view.selAction = null;
   view.lastByBoard = {}; view.lastAction = null; view.illegal = null; view.notice = null;
   ensureFocus();
 }
@@ -456,6 +464,40 @@ function focusBoard(m: number, t: number): void {
   view.t = t;
   view.notice = null;
   clearSel();
+}
+
+// ---------------------------------------------------------------- move list selection
+
+function applySelAction(idx: number): void {
+  const a = view.actions[idx];
+  if (!a) return;
+  view.selAction = idx;
+  clearSel();
+  if (nodeAt(a.tm, a.tt)) { view.m = a.tm; view.t = a.tt; } // focus the destination board
+}
+
+function selectAction(idx: number): void {
+  if (!view.actions[idx]) return; // e.g. history loaded without records: clicking does nothing
+  if (view.selAction === idx) { view.selAction = null; return; } // click again to clear the highlight
+  applySelAction(idx);
+}
+
+function stepAction(d: number): void {
+  if (!view.actions.length) return;
+  const idx = view.selAction == null ? (d > 0 ? 0 : view.actions.length - 1) : Math.min(view.actions.length - 1, Math.max(0, view.selAction + d));
+  applySelAction(idx);
+}
+
+/** The action whose highlight/arrows are shown: the selected ply's, else the latest move's. */
+function effAction(): LastAction | null {
+  return (view.selAction != null ? view.actions[view.selAction] : null) ?? view.lastAction;
+}
+
+function effLastByBoard(): Record<string, number[]> {
+  const a = view.selAction != null ? view.actions[view.selAction] : null;
+  if (!a) return view.lastByBoard;
+  if (a.hl) return a.hl;
+  return a.kind === "spatial" ? { [`${a.tm},${a.tt}`]: [a.fx + 8 * a.fy, a.tx + 8 * a.ty] } : { [`${a.fm},${a.ft}`]: [a.fx + 8 * a.fy], [`${a.tm},${a.tt}`]: [a.tx + 8 * a.ty] };
 }
 
 // ---------------------------------------------------------------- rendering
@@ -598,9 +640,13 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
           if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) { chk = i; break; }
         }
       }
-      const lastSet = new Set(view.lastByBoard[`${m},${t}`] ?? []);
+      const lastSet = new Set(effLastByBoard()[`${m},${t}`] ?? []);
       const jumpSet = new Set<number>();
-      if (view.lastAction?.kind === "jump") for (const i of [...lastSet]) { const la = view.lastAction; if ((la.fm === m && la.ft === maxT(m) && la.fx + 8 * la.fy === i) || (la.tm === m && la.tt === t && la.tx + 8 * la.ty === i)) { lastSet.delete(i); jumpSet.add(i); } }
+      const la = effAction();
+      if (la?.kind === "jump") for (const i of [...lastSet]) {
+        const isJump = la.hl ? (la.hl[`${m},${t}`] ?? []).includes(i) : (la.fm === m && la.ft === maxT(m) && la.fx + 8 * la.fy === i) || (la.tm === m && la.tt === t && la.tx + 8 * la.ty === i);
+        if (isJump) { lastSet.delete(i); jumpSet.add(i); }
+      }
       const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? (need ? "Present" : "Optional · Present") : "Past"].filter(Boolean).join(" · ");
       const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : ""].filter(Boolean).join(" ");
       cells.push(
@@ -619,7 +665,7 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
   if (!grid) return;
   type Pt = readonly [number, number, number, number];
   const acts: Array<{ f: Pt; t: Pt; kind: string }> = [];
-  if (view.lastAction) { const la = view.lastAction; acts.push({ f: [la.fx, la.fy, la.fm, la.ft === la.tt && la.kind === "spatial" ? la.ft : la.ft, ], t: [la.tx, la.ty, la.tm, la.tt], kind: la.kind }); acts[0].f = [la.fx, la.fy, la.fm, la.kind === "spatial" ? la.tt : la.ft]; }
+  const la0 = effAction(); if (la0) { const la = la0; acts.push({ f: [la.fx, la.fy, la.fm, la.ft === la.tt && la.kind === "spatial" ? la.ft : la.ft, ], t: [la.tx, la.ty, la.tm, la.tt], kind: la.kind }); acts[0].f = [la.fx, la.fy, la.fm, la.kind === "spatial" ? la.tt : la.ft]; }
   for (const a of checkAtk) { const k = kingIdxAt(a.km, a.kt); if (k !== null) acts.push({ f: [a.x, a.y, a.m, a.t], t: [k % 8, Math.floor(k / 8), a.km, a.kt], kind: "check" }); }
   if (!acts.length) return;
   const gr = grid.getBoundingClientRect();
@@ -684,7 +730,8 @@ function render(): void {
   const kind = focusKind();
   const historical = kind === "historical";
   const canSubmit = !over && g.canSubmitTurn();
-  const last = new Set(view.lastByBoard[`${view.m},${view.t}`] ?? []);
+  const effA = effAction();
+  const last = new Set(effLastByBoard()[`${view.m},${view.t}`] ?? []);
   const checkAtk = inCheck ? checkBoardsList.flatMap((b) => attackersTo(b.m, b.t).map((a) => ({ ...a, km: b.m, kt: b.t }))) : [];
   const atkTxt = checkAtk.length ? ` Attacked by ${checkAtk.map((a) => `${sqName(a.x, a.y)} @ ${boardName(a.m, a.t)}`).join(", ")}.` : "";
   const meta: string[] = [];
@@ -697,9 +744,17 @@ function render(): void {
   const status = `<span class="turnlead"><i class="pdot ${g.currentPlayer ? "b" : "w"}"></i><strong>${turnName} to move</strong></span>${meta.length ? `<span class="turnmeta">${meta.join(" · ")}</span>` : ""}`;
   const fctx = presentCtx(pending);
   const focusArrows: Array<{ from: number; to: number; kind: "spatial" | "jump" | "check" }> = [];
-  if (last.size === 2) { const [a, b] = [...last]; focusArrows.push({ from: a, to: b, kind: view.lastAction?.kind === "jump" ? "jump" : "spatial" }); }
+  if (last.size === 2) { const [a, b] = [...last]; focusArrows.push({ from: a, to: b, kind: effA?.kind === "jump" ? "jump" : "spatial" }); }
   if (checkIdx !== null) for (const a of checkAtk) if (a.m === view.m && a.t === view.t && a.km === view.m && a.kt === view.t) focusArrows.push({ from: a.x + 8 * a.y, to: checkIdx, kind: "check" });
-  const focusJump = new Set<number>(view.lastAction?.kind === "jump" ? [view.lastAction.fm === view.m && view.lastAction.tt === view.t ? view.lastAction.fx + 8 * view.lastAction.fy : -1, view.lastAction.tm === view.m && view.lastAction.tt === view.t ? view.lastAction.tx + 8 * view.lastAction.ty : -1].filter((n) => n >= 0) : []);
+  const focusJump = new Set<number>();
+  if (effA?.kind === "jump") {
+    const hl = effA.hl?.[`${view.m},${view.t}`];
+    if (hl) for (const i of hl) focusJump.add(i);
+    else {
+      if (effA.fm === view.m && effA.tt === view.t) focusJump.add(effA.fx + 8 * effA.fy);
+      if (effA.tm === view.m && effA.tt === view.t) focusJump.add(effA.tx + 8 * effA.ty);
+    }
+  }
 
   const options = VARIANT_IDS.map(
     (id) => `<option value="${id}"${id === g.variantId ? " selected" : ""}>${esc(VARIANTS[id].name)}</option>`,
@@ -760,9 +815,11 @@ function render(): void {
   let movesHtml = moveCells.length ? '<div class="turnhead"><span></span><span>White</span><span>Black</span></div>' : "";
   for (let i = 0; i < moveCells.length; i += 2) {
     const turnNo = i / 2 + 1;
-    const ply = (idx: number): string => { const txt = moveCells[idx]; return txt ? `<span class="ply" data-turn="${turnNo}">${txt}</span>` : ""; };
+    const ply = (idx: number): string => { const txt = moveCells[idx]; return txt ? `<span class="ply${view.selAction === idx ? " sel" : ""}" data-turn="${turnNo}" data-ply="${idx}" style="cursor:pointer${view.selAction === idx ? ";font-weight:700;text-decoration:underline" : ""}">${txt}</span>` : ""; };
     movesHtml += `<div class="turnrow"><span class="num">${turnNo}.</span><span class="turncell${i === pendingIdx ? " pend" : ""}">${ply(i)}</span><span class="turncell${i + 1 === pendingIdx ? " pend" : ""}">${ply(i + 1)}</span></div>`;
   }
+  const selA = view.selAction != null ? view.actions[view.selAction] ?? null : null;
+  const selCaptionHtml = selA && view.selAction != null ? `<div class="selhint">Move ${view.selAction + 1}: ${moveCells[view.selAction] ?? esc(`${sqName(selA.fx, selA.fy)}→${sqName(selA.tx, selA.ty)}`)} from ${esc(boardName(selA.fm, selA.ft))} to ${esc(boardName(selA.tm, selA.tt))}</div>` : "";
 
   document.body.classList.toggle("eink", view.eink);
 
@@ -802,11 +859,11 @@ function render(): void {
     </section>
     <aside class="side">
       <div class="box"><h2>Boards needing a move</h2><div class="qrow">${queueHtml}</div></div>
-      <div class="box"><h2>Moves</h2><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div></div>
+      <div class="box"><h2>Moves</h2><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div>${selCaptionHtml}</div>
     </aside>
     <section class="box atlasesec"><h2>Atlas</h2>${atlasHtml()}</section>
   </main>
-  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink · v multiverse · f flip.</footer>`;
+  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink · v multiverse · f flip · [ ] step recorded move · Esc clear it.</footer>`;
   if (mvMode) drawMvArrows(checkAtk);
 }
 
@@ -874,13 +931,15 @@ function boot(): void {
       return; // the click that ends a drag / drag-arming tap is already handled
     }
     suppressNextClick = false;
-    const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-mvfocus],[data-bsq],[data-sq],[data-board]") as HTMLElement | null;
+    const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-mvfocus],[data-bsq],[data-sq],[data-board],[data-ply]") as HTMLElement | null;
     if (!el) return;
     if (el.dataset.act) handleAct(el.dataset.act);
     else if (el.dataset.mvfocus) {
       const [m, t] = el.dataset.mvfocus.split(",").map(Number);
       view.mode = "focus";
       focusBoard(m, t);
+    } else if (el.dataset.ply) {
+      selectAction(Number(el.dataset.ply));
     } else if (el.dataset.bsq) {
       const [x, y, m, t] = el.dataset.bsq.split(",").map(Number);
       clickBoardSquare(x, y, m, t);
@@ -983,6 +1042,10 @@ function boot(): void {
     const k = ev.key;
     if (k === "Escape") {
       if (drag) cancelDrag(drag.active, false);
+      else if (view.selAction != null) {
+        view.selAction = null;
+        view.notice = null;
+      }
       else if (view.selected) {
         clearSel();
         view.notice = null;
@@ -996,6 +1059,8 @@ function boot(): void {
     else if (k === "ArrowRight") stepT(1);
     else if (k === "ArrowUp") stepM(-1);
     else if (k === "ArrowDown") stepM(1);
+    else if (k === "[") stepAction(-1);
+    else if (k === "]") stepAction(1);
     else if (k === "n") goNextPending();
     else if (k === "u") doUndo();
     else if (k === "Enter") doSubmit();
