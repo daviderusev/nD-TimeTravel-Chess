@@ -27,13 +27,14 @@ interface View {
   mode: "focus" | "multiverse";
   atlasPage: number;
   eink: boolean;
+  flipped: boolean;
   lastByBoard: Record<string, number[]>;
   notice: string | null;
 }
 let overState: ReturnType<Game["gameOver"]> = null;
 
 let game: Game;
-let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, lastByBoard: {}, notice: null };
+let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, flipped: false, lastByBoard: {}, notice: null };
 
 const SAVE_KEY = "ndchess:v1";
 
@@ -55,6 +56,7 @@ function save(): void {
         turns: serializeTurns(game.turns),
         pending: serializeMoves(game.pendingMoves),
         eink: view.eink,
+        flipped: view.flipped,
         mode: view.mode,
         m: view.m,
         t: view.t,
@@ -73,7 +75,7 @@ function load(): void {
       if (s && typeof s.variant === "string" && VARIANTS[s.variant]) {
         game = createGame({ variant: s.variant });
         game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
-        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, lastByBoard: {}, notice: null };
+        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: !!s.flipped, lastByBoard: {}, notice: null };
         ensureFocus();
         return;
       }
@@ -661,6 +663,7 @@ function render(): void {
     <select id="variant" aria-label="variant">${options}</select>
     <button data-act="new">New</button>
     <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>
+    <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f)">Flip</button>
     <button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
   </header>
   <div class="status" role="status">${status}</div>
@@ -677,7 +680,7 @@ function render(): void {
         <button class="primary submit" data-act="submit"${canSubmit ? "" : " disabled"} title="${canSubmit ? "End your turn" : "Play on every board that needs a move (and resolve check) first"}">Submit turn${canSubmit ? " ✓" : ""}</button>
       </div>
       ${mvMode ? "" : navHtml}
-      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, labels: true, sqAttr: true, cls: "focus" })}
+      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}
       ${selHintHtml}
       ${mvMode ? "" : timelineStripHtml()}
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
@@ -688,7 +691,7 @@ function render(): void {
     </aside>
     <section class="box atlasesec"><h2>Atlas</h2>${atlasHtml()}</section>
   </main>
-  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink · v multiverse.</footer>`;
+  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink · v multiverse · f flip.</footer>`;
 }
 
 // ---------------------------------------------------------------- events
@@ -704,7 +707,9 @@ function squareFromPoint(clientX: number, clientY: number): { x: number; y: numb
   if (!svg) return null;
   const r = svg.getBoundingClientRect();
   if (clientX < r.left || clientX >= r.right || clientY < r.top || clientY >= r.bottom) return null;
-  return { x: Math.floor(((clientX - r.left) / r.width) * 8), y: 7 - Math.floor(((clientY - r.top) / r.height) * 8) };
+  const vx = Math.floor(((clientX - r.left) / r.width) * 8);
+  const vy = Math.floor(((clientY - r.top) / r.height) * 8);
+  return view.flipped ? { x: 7 - vx, y: vy } : { x: vx, y: 7 - vy };
 }
 
 function cleanupDrag(): void {
@@ -730,6 +735,7 @@ function handleAct(act: string): void {
   else if (act === "undo") doUndo();
   else if (act === "submit") doSubmit();
   else if (act === "eink") view.eink = !view.eink;
+  else if (act === "flip") view.flipped = !view.flipped;
   else if (act === "view:focus") view.mode = "focus";
   else if (act === "view:multiverse") view.mode = "multiverse";
   else if (act === "t-1") stepT(-1);
@@ -878,6 +884,7 @@ function boot(): void {
     else if (k === "u") doUndo();
     else if (k === "Enter") doSubmit();
     else if (k === "e") view.eink = !view.eink;
+    else if (k === "f") view.flipped = !view.flipped;
     else if (k === "v") view.mode = view.mode === "multiverse" ? "focus" : "multiverse";
     else return;
     ev.preventDefault();

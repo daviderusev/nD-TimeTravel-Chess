@@ -42,6 +42,8 @@ export interface BoardOpts {
   captures?: Set<number> | null;
   check?: number | null;
   labels?: boolean;
+  /** Black at the bottom: rank 1 on top, file h on the left (focus board only). */
+  flip?: boolean;
   sqAttr?: boolean;
   cls?: string;
   /** "m,t" suffix: squares also carry data-bsq="x,y,m,t" for cross-board clicks. */
@@ -55,35 +57,38 @@ export function boardSvg(o: BoardOpts): string {
     for (let x = 0; x < 8; x++) {
       const i = x + 8 * y;
       const p = (o.pieces[i] ?? 0) | 0;
-      const vy = 7 - y;
+      const vx = o.flip ? 7 - x : x;
+      const vy = o.flip ? y : 7 - y;
       let cls = "sq" + ((x + y) % 2 === 1 ? " d" : " l");
       if (o.selected === i) cls += " sel";
       if (o.last && o.last.has(i)) cls += " last";
       if (o.targets && o.targets.has(i)) cls += " tgt";
       if (o.check === i) cls += " chk";
       const attr = `${o.sqAttr ? ` data-sq="${x},${y}"` : ""}${o.bsq ? ` data-bsq="${x},${y},${o.bsq}"` : ""}`;
-      parts.push(`<g class="${cls}"${attr}><rect x="${x}" y="${vy}" width="1" height="1"/>`);
+      parts.push(`<g class="${cls}"${attr}><rect x="${vx}" y="${vy}" width="1" height="1"/>`);
       if (o.targets && o.targets.has(i)) {
         parts.push(
           o.captures && o.captures.has(i)
-            ? `<circle class="capring" cx="${x + 0.5}" cy="${vy + 0.5}" r="0.44"/>`
-            : `<circle class="tgt-dot" cx="${x + 0.5}" cy="${vy + 0.5}" r="0.13"/>`,
+            ? `<circle class="capring" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.44"/>`
+            : `<circle class="tgt-dot" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.13"/>`,
         );
       }
       if (p) {
         parts.push(
-          `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${x + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
+          `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
         );
       }
       parts.push(`</g>`);
     }
   }
   if (o.labels) {
-    for (let x = 0; x < 8; x++) {
-      parts.push(`<text class="lb" x="${x + 0.93}" y="7.88" text-anchor="end">${FILES[x]}</text>`);
+    for (let vx = 0; vx < 8; vx++) {
+      const x = o.flip ? 7 - vx : vx;
+      parts.push(`<text class="lb" x="${vx + 0.93}" y="7.88" text-anchor="end">${FILES[x]}</text>`);
     }
     for (let y = 0; y < 8; y++) {
-      parts.push(`<text class="lb" x="0.07" y="${7 - y + 0.24}">${y + 1}</text>`);
+      const vy = o.flip ? y : 7 - y;
+      parts.push(`<text class="lb" x="0.07" y="${vy + 0.24}">${y + 1}</text>`);
     }
   }
   return `<svg class="board ${o.cls ?? ""}" viewBox="-0.02 -0.02 8.04 8.04" role="img" aria-label="board">${parts.join("")}</svg>`;
