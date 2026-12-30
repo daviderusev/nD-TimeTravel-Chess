@@ -474,6 +474,11 @@ function presentWidth(): number {
   return Math.min(pos, neg) + 1;
 }
 
+/** One shared legend: frame / arrow / atlas conventions, behind a (?) toggle. */
+function legendHelpHtml(): string {
+  return `<details class="help"><summary class="helpbtn" title="Legend" aria-label="Legend help">?</summary><div class="helppop"><ul><li>Frame light / dark = White / Black to move</li><li>Thick frame = playable · thin frame = past</li><li>Red frame = check / illegal</li><li>Purple = present column + active timelines</li><li>Arrows: yellow = spatial · periwinkle = time travel · red = check</li><li>Filled = needs move · bold border = present · outline = focus</li></ul></div></details>`;
+}
+
 function atlasHtml(): string {
   const tt = game.isTimeTravel;
   const tls = game.mv.timelines();
@@ -524,7 +529,7 @@ function atlasHtml(): string {
       : tt
         ? `<span class="muted">t 0–${maxTAll} · ${tls.length} timeline${tls.length === 1 ? "" : "s"}</span>`
         : "";
-  return `<div class="atlas">${nav}<div class="atlas-legend"><span class="lg need">Needs move</span><span class="lg">Present · bold border</span><span class="lg">Focus · outline</span></div><div class="atlas-grid">${rows.join("")}</div></div>`;
+  return `<div class="atlas">${nav}<div class="atlas-grid">${rows.join("")}</div></div>`;
 }
 
 function timelineStripHtml(): string {
@@ -599,13 +604,13 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? (need ? "Present" : "Optional · Present") : "Past"].filter(Boolean).join(" · ");
       const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : ""].filter(Boolean).join(" ");
       cells.push(
-        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvhead" data-mvfocus="${m},${t}" title="Focus ${boardName(m, t)}"><span>m${m}·t${t}</span>${states ? `<span class="mvstate">${states}</span>` : ""}</button>${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, cls: "mvboard", bsq: `${m},${t}` })}</div>`,
+        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Focus ${boardName(m, t)}${states ? ` · ${states}` : ""}" aria-label="Focus ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, cls: "mvboard", bsq: `${m},${t}` })}</div>`,
       );
     }
     return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}" style="grid-template-columns:44px repeat(${maxAll + 1},minmax(148px,1fr))">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
   });
   const axis = `<div class="mvaxis" style="grid-template-columns:44px repeat(${maxAll + 1},minmax(148px,1fr))"><span class="mvcorner">L \\ T</span>${Array.from({ length: maxAll + 1 }, (_, t) => `<span class="mv-tlbl${t === ctx.presentT ? " pcol" : ""}">T${t}${t === ctx.presentT ? " ▼ present" : ""}</span>`).join("")}</div>`;
-  return `<div class="mvwrap"><div class="mvlegend"><span class="lg need">Needs move · solid header</span><span class="lg">Frame: light = White to move · dark = Black · thick = playable · thin = past · red = check/illegal</span><span class="lg">Purple column = the Present · ● = active timeline</span><span class="lg">Arrows: yellow = spatial · periwinkle = time travel · red = check</span></div>${axis}<div class="mvgrid">${rows.join("")}</div></div>`;
+  return `<div class="mvwrap">${axis}<div class="mvgrid">${rows.join("")}</div></div>`;
 }
 
 /** Overlay arrows between boards in the multiverse grid, measured from the live DOM. */
@@ -682,7 +687,14 @@ function render(): void {
   const last = new Set(view.lastByBoard[`${view.m},${view.t}`] ?? []);
   const checkAtk = inCheck ? checkBoardsList.flatMap((b) => attackersTo(b.m, b.t).map((a) => ({ ...a, km: b.m, kt: b.t }))) : [];
   const atkTxt = checkAtk.length ? ` Attacked by ${checkAtk.map((a) => `${sqName(a.x, a.y)} @ ${boardName(a.m, a.t)}`).join(", ")}.` : "";
-  const status = `<span class="turnlead"><i class="pdot ${g.currentPlayer ? "b" : "w"}"></i><strong>${turnName} to move</strong></span><span>${tt ? `${pending.length} board${pending.length === 1 ? "" : "s"} still to play${pending.length ? ` — ${pending.map((b) => esc(boardName(b.m, b.t))).join(", ")}` : ""}${tt && historical ? " · this board is past · read-only" : ""}${tt && kind === "nomove" && !historical ? " · no move on this board" : ""}` : "Your move"}${g.pendingMoves.length ? ` · ${g.pendingMoves.length} played this turn` : ""}${canSubmit ? " · Ready to submit" : ""}${inCheck ? " · Check" : ""}${over ? ` · ${over.reason === "checkmate" ? `Checkmate · ${over.winner === 0 ? "White" : "Black"} wins` : "Draw · stalemate"}` : ""}</span>`;
+  const meta: string[] = [];
+  if (tt && pending.length) meta.push(`${pending.length} board${pending.length === 1 ? "" : "s"} to play — ${pending.map((b) => esc(boardName(b.m, b.t))).join(", ")}`);
+  if (tt && historical) meta.push("Past board · read-only");
+  if (g.pendingMoves.length) meta.push(`${g.pendingMoves.length} played this turn`);
+  if (canSubmit) meta.push("Ready to submit");
+  if (inCheck) meta.push("Check");
+  if (over) meta.push(over.reason === "checkmate" ? `Checkmate · ${over.winner === 0 ? "White" : "Black"} wins` : "Draw · stalemate");
+  const status = `<span class="turnlead"><i class="pdot ${g.currentPlayer ? "b" : "w"}"></i><strong>${turnName} to move</strong></span>${meta.length ? `<span class="turnmeta">${meta.join(" · ")}</span>` : ""}`;
   const fctx = presentCtx(pending);
   const focusArrows: Array<{ from: number; to: number; kind: "spatial" | "jump" | "check" }> = [];
   if (last.size === 2) { const [a, b] = [...last]; focusArrows.push({ from: a, to: b, kind: view.lastAction?.kind === "jump" ? "jump" : "spatial" }); }
@@ -745,9 +757,11 @@ function render(): void {
     pendingIdx = moveCells.length;
     moveCells.push(esc(turnText(g.pendingMoves)));
   }
-  let movesHtml = moveCells.length ? '<div class="mvhead"><span></span><span>White</span><span>Black</span></div>' : "";
+  let movesHtml = moveCells.length ? '<div class="turnhead"><span></span><span>White</span><span>Black</span></div>' : "";
   for (let i = 0; i < moveCells.length; i += 2) {
-    movesHtml += `<div class="mvrow"><span class="num">${i / 2 + 1}.</span><span class="mvcell${i === pendingIdx ? " pend" : ""}">${moveCells[i] ?? ""}</span><span class="mvcell${i + 1 === pendingIdx ? " pend" : ""}">${moveCells[i + 1] ?? ""}</span></div>`;
+    const turnNo = i / 2 + 1;
+    const ply = (idx: number): string => { const txt = moveCells[idx]; return txt ? `<span class="ply" data-turn="${turnNo}">${txt}</span>` : ""; };
+    movesHtml += `<div class="turnrow"><span class="num">${turnNo}.</span><span class="turncell${i === pendingIdx ? " pend" : ""}">${ply(i)}</span><span class="turncell${i + 1 === pendingIdx ? " pend" : ""}">${ply(i + 1)}</span></div>`;
   }
 
   document.body.classList.toggle("eink", view.eink);
@@ -759,9 +773,12 @@ function render(): void {
     <span class="topsp"></span>
     <select id="variant" aria-label="variant">${options}</select>
     <button data-act="new">New</button>
+    <span class="tools">
     <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>
     <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f)">Flip</button>
     <button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
+    </span>
+    ${legendHelpHtml()}
   </header>
   <div class="status turnbar ${g.currentPlayer ? "b" : "w"}" role="status">${status}</div>
   ${tt && historical ? `<div class="banner" role="alert"><strong>Past board.</strong> ${esc(boardName(view.m, view.t))} is in the past and read-only — moves only count on a present board that still needs one. <button data-act="nextboard">Next board needing a move</button> <button data-act="present">Jump to present</button></div>` : ""}
@@ -771,13 +788,14 @@ function render(): void {
   <main${mvMode ? ' class="mvmain"' : ""}>
     <section class="center">
       <div class="focushead">
-        <span class="focustitle">${tt ? `Focus ${boardName(view.m, view.t)}${isPresent ? " (present)" : ""}` : "Board"}</span>
+        <span class="focustitle">${tt ? `Focus · T${view.t} L${view.m > 0 ? "+" : ""}${view.m}${isPresent ? " · present" : ""}` : "Board"}</span>
+        ${tt && kind !== "playable" ? `<span class="focstate ${kind}">${historical ? "Past · read-only" : "No move here"}</span>` : ""}
         ${tt ? `<span class="viewtoggle" role="group" aria-label="view"><button data-act="view:focus" class="${mvMode ? "" : "on"}">Focus</button><button data-act="view:multiverse" class="${mvMode ? "on" : ""}">Multiverse</button></span>` : ""}
         ${queueBar}
         <button class="primary submit" data-act="submit"${canSubmit ? "" : " disabled"} title="${canSubmit ? "End your turn" : "Play on every board that needs a move (and resolve check) first"}">Submit turn${canSubmit ? " ✓" : ""}</button>
       </div>
       ${mvMode ? "" : navHtml}
-      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}"><div class="boardaxis">L${view.m > 0 ? "+" : ""}${view.m} · T${view.t}${fctx.presentT === view.t ? " · present column" : ""} · frame = side to move${historical ? " · past (thin frame)" : ""}</div>${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, arrows: focusArrows, jumpSq: focusJump, labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
+      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, arrows: focusArrows, jumpSq: focusJump, labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
       ${mvMode ? "" : timelineStripHtml()}
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
