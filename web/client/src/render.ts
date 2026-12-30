@@ -76,6 +76,8 @@ export interface BoardOpts {
   targets?: Set<number> | null;
   captures?: Set<number> | null;
   check?: number | null;
+  /** small badge text on one square (e.g. "⟲2" on a selected piece that can time-travel) */
+  badge?: { idx: number; text: string } | null;
   arrows?: BoardArrow[];
   /** piece slide-in: the piece on square `to` slides from square `from` (same board) */
   anim?: { from: number; to: number } | null;
@@ -138,6 +140,12 @@ export function boardSvg(o: BoardOpts): string {
       if (a.kind === "jump") parts.push(`<path class="arr arr-jump${a.preview ? " arr-preview" : ""}" pathLength="1" d="M${x1},${y1} Q${(x1 + x2) / 2},${(y1 + y2) / 2 - 0.9} ${x2},${y2}" marker-end="url(#ah-jump)"/>`);
       else parts.push(`<line class="arr arr-${a.kind}${a.preview ? " arr-preview" : ""}" pathLength="1" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah-${a.kind})"/>`);
     }
+  }
+  if (o.badge) {
+    const bx = o.badge.idx % dx, by = Math.floor(o.badge.idx / dx);
+    const vx = o.flip ? dx - 1 - bx : bx;
+    const vy = o.flip ? by : dy - 1 - by;
+    parts.push(`<text class="ttbadge" x="${vx + 0.96}" y="${vy + 0.3}" text-anchor="end">${o.badge.text}</text>`);
   }
   if (o.labels && (o.cellPx == null || o.cellPx > 120)) {
     for (let vx = 0; vx < dx; vx++) {

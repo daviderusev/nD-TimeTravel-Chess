@@ -192,6 +192,20 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s4); fle
 .selhint .chipbtn { margin-left: auto; flex: 0 0 auto; height: 24px; font-size: 12px; }
 .targets { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; align-items: center; }
 .tbtn { height: 28px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+/* time-travel row: labelled, big chips — icon + square + board tag, peek on the right */
+.ttrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ttlbl { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--present); }
+.ttchip { display: inline-flex; }
+.ttgo { min-height: 44px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; border-color: var(--present); color: var(--present); border-radius: var(--r-s) 0 0 var(--r-s); }
+.ttpeek { min-height: 44px; width: 34px; padding: 0; font-size: 17px; border-color: var(--present); color: var(--present); border-left: 0; border-radius: 0 var(--r-s) var(--r-s) 0; }
+/* "this piece can time-travel" badge on the selected square itself */
+.ttbadge { font-size: .34px; font-weight: 700; fill: var(--present); paint-order: stroke fill; stroke: #fff; stroke-width: .05; pointer-events: none; }
+/* swipe hint on a neighbouring target board's edge */
+.mvcell { position: relative; }
+.peekhint { position: absolute; top: 50%; transform: translateY(-50%); z-index: 8; padding: 3px 7px; border-radius: 999px; background: var(--present); color: #fff; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; pointer-events: none; }
+.peekhint.r { right: 4px; }
+.peekhint.l { left: 4px; }
+.mvcell.peek { animation: tgtflash 1s ease-in-out 3; }
 
 /* --- board (SVG) --- */
 .board { display: block; width: 100%; max-width: min(92vw, 640px); height: auto; margin: 0 auto; border-radius: 4px; user-select: none; touch-action: manipulation; }
@@ -438,6 +452,7 @@ body.eink .top select, body.eink .top button, body.eink .banner.over button { ba
 body.eink button.primary, body.eink button.on { background: #000; color: #fff; }
 body.eink .mvcell.tgtboard, body.eink .mmcell.tgt { outline: 3px solid #000; animation: none; }
 body.eink .sq rect { stroke: #000; stroke-width: .03; }
+body.eink .ttbadge { fill: #000; stroke: #fff; }
 body.eink .sq.last rect { fill: #fff; stroke-dasharray: .12 .08; stroke-width: .06; }
 body.eink .sq.jmp rect { fill: #fff; stroke-dasharray: .05 .05; stroke-width: .08; }
 body.eink .sq.sel rect { fill: #fff; stroke: #000; stroke-width: .13; }

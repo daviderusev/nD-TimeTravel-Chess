@@ -135,3 +135,12 @@ test("boardSvg has no phantom projection: off-board targets are drawn on their o
   expect(svg).toContain("tgt-dot"); // same square may keep its normal target dot
   expect((svg.match(/<text class="pc /g) ?? []).length).toBe(0); // ghost is not counted as a piece
 });
+
+test("boardSvg badge: a selected piece announces its time-travel target count", () => {
+  const pieces = new Array(64).fill(0);
+  const svg = boardSvg({ pieces, badge: { idx: 6, text: "⟲2" } });
+  expect(svg).toContain('class="ttbadge"');
+  expect(svg).toContain("⟲2");
+  expect(svg).toContain('x="6.96"'); // top-right corner of g1
+  expect(boardSvg({ pieces })).not.toContain("ttbadge");
+});

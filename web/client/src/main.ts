@@ -45,6 +45,7 @@ interface View {
   autoFlip: boolean; // orient boards to the side to move; manual Flip turns it off
   mapOpen?: boolean; // narrow layout: board map opened in place under the move list
   fitAll?: boolean; // narrow zoom ladder: true = fit-all level; unset/false = carousel (the default)
+  peek?: string | null; // "m,t" whose cell a Time-travel peek chip flashed
 }
 let overState: ReturnType<Game["gameOver"]> = null;
 
@@ -355,6 +356,7 @@ function clearSel(): void {
   view.selOrigin = null;
   view.targets = [];
   view.reachOnly = false;
+  view.peek = null;
 }
 
 function selectedLabel(): string {
@@ -464,7 +466,7 @@ function clickBoardSquare(x: number, y: number, m: number, t: number): void {
   view.targets = tg ? tg.map((c) => c.join(",")) : [];
   view.m = m; // keep hint / jump list / focus outline coherent with the selection
   view.t = t;
-  view.camCmd = "reveal"; // bring every target board into view on the grid
+  // NO camera move on selection: the player stays on the board they tapped.
 }
 
 function playTarget(i: number): void {
@@ -778,10 +780,15 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       const mvAnim = ANIM_OK() && la?.kind === "spatial" && la.tm === m && la.tt === t && view.selAction == null ? { from: sqi(la.fx, la.fy), to: sqi(la.tx, la.ty) } : null;
       const isNew = view.selAction == null && la != null && ((la.tm === m && la.tt === t) || (la.kind === "jump" && la.fm === m && t === maxT(m)));
       const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? (need ? "Present" : "Optional · Present") : "Past"].filter(Boolean).join(" · ");
-      const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", isNew ? "newboard" : "", tgtBoards.has(`${m},${t}`) ? "tgtboard" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
+      const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", isNew ? "newboard" : "", tgtBoards.has(`${m},${t}`) ? "tgtboard" : "", view.peek === `${m},${t}` ? "peek" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
       const bang = isCheck ? `<button class="checkbang" data-check="${m},${t}" title="Show the check on ${boardName(m, t)}" aria-label="Check on ${boardName(m, t)}">!</button>` : "";
+      // the selected piece announces its off-board targets right on its square
+      const offN = sel != null ? view.targets.filter((k) => { const c = k.split(",").map(Number); return c[2] !== m || c[3] !== t; }).length : 0;
+      // a neighbouring target board advertises the swipe: "→ T1 · 2"
+      const tgtN = view.targets.filter((k) => { const c = k.split(",").map(Number); return c[2] === m && c[3] === t; }).length;
+      const peekHint = tgtN && m === view.m && Math.abs(t - view.t) === 1 ? `<span class="peekhint ${t < view.t ? "l" : "r"}">${t < view.t ? "←" : "→"} T${t} · ${tgtN}</span>` : "";
       cells.push(
-        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, arrows: mvArrows, anim: mvAnim, labels: true, cellPx: cellPx(), dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
+        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${peekHint}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, badge: sel != null && offN ? { idx: sel, text: `⟲${offN}` } : null, arrows: mvArrows, anim: mvAnim, labels: true, cellPx: cellPx(), dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
       );
     }
     return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
@@ -991,13 +998,15 @@ function render(): void {
   }).length;
   const jumpCount = view.targets.length - hereCount;
   const selHintHtml = view.selected
-    ? `<div class="selhint"><span>${esc(selectedLabel())} · ${view.targets.length} target${view.targets.length === 1 ? "" : "s"} marked on their own boards</span>${reachableBoards() ? `<button data-act="reach" class="chipbtn${view.reachOnly ? " on" : ""}" title="Dim every board this piece cannot reach">Reachable only</button>` : ""}</div>`
+    ? `<div class="selhint"><span>${esc(selectedLabel())}${tt ? ` · ${hereCount} move${hereCount === 1 ? "" : "s"} here${jumpCount ? ` · ${jumpCount} time-travel move${jumpCount === 1 ? "" : "s"}` : ""}` : ` · ${view.targets.length} target${view.targets.length === 1 ? "" : "s"}`}</span>${reachableBoards() ? `<button data-act="reach" class="chipbtn${view.reachOnly ? " on" : ""}" title="Dim every board this piece cannot reach">Reachable only</button>` : ""}</div>`
     : "";
+  const [selM, selT] = (view.selOrigin ?? `${view.m},${view.t}`).split(",").map(Number);
+  const ttIcon = (c: number[]): string => (c[3] < selT ? "⟲" : c[3] > selT ? "⟳" : "⇄"); // back / forward in time, or sideways across timelines
   const targetHtml = view.targets
     .map((k, i) => ({ i, c: k.split(",").map(Number) }))
-    .filter(({ c }) => crossSel || !tt || c[2] !== view.m || c[3] !== view.t)
-    .map(({ i, c }) => `<button class="tbtn" data-act="play:${i}">${tt ? `${sqName(c[0], c[1])} @ m${c[2]}·t${c[3]}` : sqName(c[0], c[1])}</button>`)
-    .join(""); // text fallback for the same targets the grid marks on their boards
+    .filter(({ c }) => tt && (c[2] !== selM || c[3] !== selT)) // off-board targets only: same-board targets are dots, never chips
+    .map(({ i, c }) => `<span class="ttchip"><button class="ttgo" data-act="play:${i}" title="Time-travel move — tap to play it">${ttIcon(c)} ${sqName(c[0], c[1])} · ${boardTag(c[2], c[3])}</button><button class="ttpeek" data-peek="${c[2]},${c[3]}" title="Peek at ${boardName(c[2], c[3])} without playing" aria-label="Peek at ${boardName(c[2], c[3])}">›</button></span>`)
+    .join("");
 
   const moveCells: Array<string | null> = g.turns.map((turn) => esc(turnText(turn)));
   let pendingIdx = -1;
@@ -1055,7 +1064,7 @@ function render(): void {
     <section class="center">
       ${mvMode ? `<div class="panwrap${view.camBoard ? " zoomed" : ""}${carouselOn() ? " carousel" : ""}${carouselOn() && gridDims().rows > 1 ? " multi" : ""}"><div class="mvpan" id="mvpan"><div class="mvzoom" style="--cell:${cellPx()}px;width:${gridWPx()}px">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div><div class="camchips"><button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button></div><button class="presentchip" id="presentchip" data-act="present" style="display:none" title="Go to the present board">Present ⤓</button></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
-      <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
+      <div class="targets">${view.selected ? (targetHtml ? `<div class="ttrow"><span class="ttlbl">Time travel</span>${targetHtml}</div>` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
     <aside class="side">
       <div class="box panel movespanel"><div class="panelhead"><span>Moves</span>${tt ? `<button data-act="map" class="mapchip${view.mapOpen ? " on" : ""}">Map</button>` : ""}</div><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div>${selCaptionHtml}${tt && view.mapOpen ? `<div class="mobmap open">${minimapHtml()}</div>` : ""}</div>
@@ -1141,7 +1150,7 @@ function boot(): void {
       return; // the click that ends a drag / drag-arming tap is already handled
     }
     suppressNextClick = false;
-    const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-check],[data-mvfocus],[data-bsq],[data-sq],[data-board],[data-ply]") as HTMLElement | null;
+    const el = (e.target as HTMLElement | null)?.closest?.("[data-act],[data-check],[data-mvfocus],[data-peek],[data-bsq],[data-sq],[data-board],[data-ply]") as HTMLElement | null;
     if (!el) return;
     if (el.dataset.check) {
       const [m, t] = el.dataset.check.split(",").map(Number);
@@ -1155,6 +1164,10 @@ function boot(): void {
       if (view.camBoard === `${m},${t}`) { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; view.m = m; view.t = t; }
       else if (carouselOn()) focusBoard(m, t); // carousel: tapping a peeking board's tag centres it — no zoom
       else { focusBoard(m, t); view.camBoard = `${m},${t}`; view.camCmd = "zoom"; }
+    } else if (el.dataset.peek) {
+      const [m, t] = el.dataset.peek.split(",").map(Number);
+      view.peek = `${m},${t}`; // flash that board's cell; the target dot is already on it
+      focusBoard(m, t); // centre it (carousel) / focus it (desktop) — selection kept, nothing played
     } else if (el.dataset.ply) {
       selectAction(Number(el.dataset.ply));
     } else if (el.dataset.bsq) {
