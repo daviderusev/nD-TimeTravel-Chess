@@ -37,6 +37,9 @@ export function glyph(piece: number): string {
 
 export interface BoardArrow { from: number; to: number; kind: "spatial" | "jump" | "check"; }
 
+/** Off-board (time/timeline) target drawn on the focus board at its destination square. */
+export interface BoardPhantom { idx: number; piece: number; tags: string[] }
+
 export interface BoardOpts {
   pieces: ArrayLike<number>;
   /** square index x + 8y */
@@ -46,6 +49,7 @@ export interface BoardOpts {
   captures?: Set<number> | null;
   check?: number | null;
   arrows?: BoardArrow[];
+  phantoms?: BoardPhantom[];
   /** squares highlighted periwinkle (time-travel departure/arrival) instead of yellow */
   jumpSq?: Set<number> | null;
   labels?: boolean;
@@ -60,6 +64,7 @@ export interface BoardOpts {
 /** Render an 8x8 board as SVG. Squares carry data-sq="x,y" when sqAttr is set. */
 export function boardSvg(o: BoardOpts): string {
   const parts: string[] = [];
+  const phantoms = new Map((o.phantoms ?? []).map((ph) => [ph.idx, ph]));
   for (let y = 7; y >= 0; y--) {
     for (let x = 0; x < 8; x++) {
       const i = x + 8 * y;
@@ -86,6 +91,15 @@ export function boardSvg(o: BoardOpts): string {
         // visible piece: a pawn that can capture one gets a normal target dot there.
         parts.push(
           `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
+        );
+      }
+      const ph = phantoms.get(i);
+      if (ph && glyph(ph.piece)) {
+        // Phantom: dashed ring + ghost glyph only (tags are HTML chips in main.ts,
+        // so they stay clickable / keyboard-accessible and never cover the glyph).
+        parts.push(
+          `<circle class="phantom-ring" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.44" data-phantom-tags="${ph.tags.join(" ")}"/>` +
+          `<text class="ghostpc ${pieceColor(ph.piece) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(ph.piece)}</text>`,
         );
       }
       parts.push(`</g>`);

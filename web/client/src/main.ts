@@ -519,36 +519,50 @@ function offBoardTargets(): Array<{ i: number; c: number[] }> {
     .filter(({ c }) => c.length > 3 && (c[2] !== om || c[3] !== ot));
 }
 
-/** Edge portals ON the focus board: timeline jumps exit top/bottom, time
- *  jumps left/right, diagonals the corners; each is a play:<i> button. */
-function portalsHtml(): string {
-  const items = offBoardTargets();
-  if (!items.length || !view.selOrigin) return "";
-  const [om, ot] = view.selOrigin.split(",").map(Number);
-  const btns = items.map(({ i, c }) => {
-    const dm = c[2] - om;
-    const dt = c[3] - ot;
-    const edge = dm !== 0 && dt !== 0 ? `corner-${dt > 0 ? "r" : "l"}-${dm > 0 ? "t" : "b"}` : dm !== 0 ? (dm > 0 ? "top" : "bottom") : dt > 0 ? "right" : "left";
-    const pos = dm !== 0 && dt === 0 ? ((view.flipped ? 7 - c[0] : c[0]) + 0.5) * 12.5 : dt !== 0 && dm === 0 ? ((view.flipped ? c[1] : 7 - c[1]) + 0.5) * 12.5 : 50;
-    const arrow = dm !== 0 && dt !== 0 ? (dm > 0 ? (dt > 0 ? "↗" : "↖") : dt > 0 ? "↘" : "↙") : dm !== 0 ? (dm > 0 ? "↑" : "↓") : dt > 0 ? "→" : "←";
-    const label = `${sqName(c[0], c[1])} · ${boardTag(c[2], c[3])}`;
-    return `<button class="portal p-${edge}" style="--pos:${pos}%" data-act="play:${i}" title="Move to ${label}" aria-label="Off-board target ${label}">${arrow} ${label}</button>`;
-  }).join("");
-  return `<div class="portals" aria-label="Off-board targets">${btns}</div>`;
+/** Compact destination tag: only the axes that change, e.g. "T0", "L+1", "T0 L+1". */
+function compactTag(c: number[], om: number, ot: number): string {
+  const parts: string[] = [];
+  if (c[3] !== ot) parts.push(`T${c[3]}`);
+  if (c[2] !== om) parts.push(`L${c[2] > 0 ? "+" : ""}${c[2]}`);
+  return parts.join(" ") || boardTag(c[2], c[3]);
 }
 
-/** Small destination-board previews when there are only a few jump targets. */
-function jumpPreviewHtml(): string {
-  const dests = [...new Map(offBoardTargets().map(({ c }) => [`${c[2]},${c[3]}`, c])).values()];
-  if (!dests.length || dests.length > 3) return "";
-  const figs = dests.map((c) => {
-    const node = nodeAt(c[2], c[3]);
-    if (!node) return "";
-    const tgt = new Set(offBoardTargets().filter(({ c: d }) => d[2] === c[2] && d[3] === c[3]).map(({ c: d }) => d[0] + 8 * d[1]));
-    const names = [...tgt].map((idx) => sqName(idx % 8, Math.floor(idx / 8))).join(", ");
-    return `<figure class="jump-preview"><figcaption>Destination ${boardTag(c[2], c[3])} — ${names}</figcaption>${boardSvg({ pieces: node.pieces, targets: tgt, captures: new Set(), cls: "mini" })}</figure>`;
+interface PhantomGroup { idx: number; x: number; y: number; items: Array<{ i: number; c: number[]; tag: string }> }
+
+/** Off-board targets grouped by destination square on the focus board. */
+function phantomGroups(): PhantomGroup[] {
+  if (!view.selOrigin) return [];
+  const [om, ot] = view.selOrigin.split(",").map(Number);
+  const by = new Map<number, PhantomGroup>();
+  for (const { i, c } of offBoardTargets()) {
+    const idx = c[0] + 8 * c[1];
+    const g = by.get(idx) ?? { idx, x: c[0], y: c[1], items: [] };
+    g.items.push({ i, c, tag: compactTag(c, om, ot) });
+    by.set(idx, g);
+  }
+  return [...by.values()];
+}
+
+function selectedPiece(): number {
+  if (!view.selected || !view.selOrigin) return 0;
+  const [x, y] = view.selected.split(",").map(Number);
+  const [om, ot] = view.selOrigin.split(",").map(Number);
+  return (game.getPiece((game.isTimeTravel ? [x, y, om, ot] : [x, y]) as Coord) as number) | 0;
+}
+
+/** Clickable tag chips over each phantom square; the ring/glyph are in the SVG. */
+function phantomHtml(): string {
+  const groups = phantomGroups();
+  if (!groups.length) return "";
+  const btns = groups.flatMap((g) => {
+    const vx = view.flipped ? 7 - g.x : g.x;
+    const vy = view.flipped ? g.y : 7 - g.y;
+    return g.items.map(({ i, c, tag }, stack) => {
+      const label = `${sqName(c[0], c[1])} · ${boardTag(c[2], c[3])}`;
+      return `<button class="phantom-btn" style="--vx:${vx};--vy:${vy};--stack:${stack}" data-act="play:${i}" title="Move to ${label}" aria-label="Move to ${label}"><span class="phantom-tag">${esc(tag)}</span></button>`;
+    });
   }).join("");
-  return figs ? `<div class="jump-previews">${figs}</div>` : "";
+  return `<div class="phantoms" aria-label="Off-board targets">${btns}</div>`;
 }
 
 // ---------------------------------------------------------------- rendering
@@ -818,11 +832,11 @@ function render(): void {
       ? `<div class="selhint">${esc(selectedLabel())} · ${view.targets.length} target${view.targets.length === 1 ? "" : "s"} across boards</div>`
       : `<div class="selhint">${esc(selectedLabel())} · ${hereCount} here · ${jumpCount} jump target${jumpCount === 1 ? "" : "s"}</div>`
     : "";
-  const targetHtml = view.targets
+  const targetHtml = mvMode ? view.targets
     .map((k, i) => ({ i, c: k.split(",").map(Number) }))
-    .filter(({ c }) => mvMode || crossSel || !tt || c[2] !== view.m || c[3] !== view.t) // same-board targets are dots; jumps need a list, and cross-board targets get both
+    .filter(({ c }) => crossSel || !tt || c[2] !== view.m || c[3] !== view.t)
     .map(({ i, c }) => `<button class="tbtn" data-act="play:${i}">${tt ? `${sqName(c[0], c[1])} @ m${c[2]}·t${c[3]}` : sqName(c[0], c[1])}</button>`)
-    .join("");
+    .join("") : ""; // Focus mode: off-board targets are phantoms on the board, no text-chip list
 
   const moveCells: Array<string | null> = g.turns.map((turn) => esc(turnText(turn)));
   let pendingIdx = -1;
@@ -867,10 +881,10 @@ function render(): void {
         ${tt && kind !== "playable" ? `<span class="focstate ${kind}">${historical ? "Past · read-only" : "No move here"}</span>` : ""}
         ${tt ? `<span class="viewtoggle" role="group" aria-label="view"><button data-act="view:focus" class="${mvMode ? "" : "on"}">Focus</button><button data-act="view:multiverse" class="${mvMode ? "on" : ""}">Multiverse</button></span>` : ""}
       </div>
-      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}${portalsHtml()}</div>${jumpPreviewHtml()}`}
+      ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, labels: true, sqAttr: true, cls: "focus", flip: view.flipped, phantoms: phantomGroups().map((g) => ({ idx: g.idx, piece: selectedPiece(), tags: g.items.map((it) => it.tag) })) })}${phantomHtml()}</div>`}
       ${selHintHtml}
       ${mvMode ? "" : railsHtml()}<div class="only-mobile">${minimapHtml()}</div>
-      <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
+      <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move — dashed phantoms are moves to another board.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
     <aside class="side">
       <details class="box panel"><summary>Moves</summary><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div>${selCaptionHtml}</details>
@@ -1025,8 +1039,14 @@ function boot(): void {
     suppressClickUntil = Date.now() + 600;
     if (d.active) {
       if (drop) {
-        const idx = view.targets.indexOf(coord(drop.x, drop.y).join(","));
+        let idx = view.targets.indexOf(coord(drop.x, drop.y).join(","));
+        if (idx < 0) { // dropped on a phantom square: play the unique off-board target landing there
+          const hits = view.targets.map((k, j) => ({ j, c: k.split(",").map(Number) })).filter(({ c }) => c.length > 3 && c[0] === drop.x && c[1] === drop.y && (c[2] !== view.m || c[3] !== view.t));
+          if (hits.length === 1) idx = hits[0].j;
+          else if (hits.length > 1) view.notice = "Several boards share that square — tap a phantom tag to choose the destination.";
+        }
         if (idx >= 0) playTarget(idx);
+        else if (view.notice) { /* ambiguous phantom drop: selection kept */ }
         else if (drop.x !== d.x || drop.y !== d.y) {
           clearSel();
           view.notice = "Drag cancelled — drop on a highlighted square to move.";
