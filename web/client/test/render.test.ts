@@ -42,6 +42,27 @@ test("boardSvg renders a 5x5 board for the 5x5 variants", () => {
   expect(flipped).toContain('viewBox="-0.02 -0.02 5.04 5.04"');
 });
 
+test("boardSvg arrows: spatial is a straight in-board line, jump curves, preview is dimmed", () => {
+  const pieces = new Array(64).fill(0);
+  const spatial = boardSvg({ pieces, arrows: [{ from: 12, to: 28, kind: "spatial" }] });
+  expect(spatial).toContain('<line class="arr arr-spatial" pathLength="1"');
+  const jump = boardSvg({ pieces, arrows: [{ from: 12, to: 28, kind: "jump" }] });
+  expect(jump).toContain('<path class="arr arr-jump" pathLength="1"');
+  const prev = boardSvg({ pieces, arrows: [{ from: 12, to: 28, kind: "spatial", preview: true }] });
+  expect(prev).toContain("arr-preview");
+  const slid = boardSvg({ pieces: (() => { const p = new Array(64).fill(0); p[28] = 6; return p; })(), anim: { from: 12, to: 28 } });
+  expect(slid).toContain("animateTransform");
+  expect(boardSvg({ pieces })).not.toContain("animateTransform");
+});
+
+test("boardSvg 5x5 arrow geometry uses dx for index and flip math", () => {
+  const pieces = new Array(25).fill(0);
+  const svg = boardSvg({ pieces, dx: 5, dy: 5, arrows: [{ from: 4 + 5 * 1, to: 4 + 5 * 3, kind: "spatial" }] });
+  expect(svg).toContain('x1="4.5" y1="3.5" x2="4.5" y2="1.5"'); // e2 -> e4 on a 5-wide board
+  const fl = boardSvg({ pieces, dx: 5, dy: 5, flip: true, arrows: [{ from: 4 + 5 * 1, to: 4 + 5 * 3, kind: "spatial" }] });
+  expect(fl).toContain('x1="0.5" y1="1.5" x2="0.5" y2="3.5"');
+});
+
 test("boardSvg draws 64 squares, pieces only where occupied, and data-sq when clickable", () => {
   const pieces = new Array(64).fill(0);
   pieces[4 + 8 * 1] = 6; // white pawn e2

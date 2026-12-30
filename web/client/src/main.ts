@@ -133,6 +133,9 @@ const DX = (): number => game.dims[0] || 8;
 const DY = (): number => game.dims[1] || 8;
 const sqi = (x: number, y: number): number => x + DX() * y;
 
+/** Animation master switch: off for e-ink and for reduced-motion users. */
+const ANIM_OK = (): boolean => !view.eink && !(typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+
 function isPresentBoard(m = view.m, t = view.t): boolean {
   return !game.isTimeTravel || t === maxT(m);
 }
@@ -607,7 +610,7 @@ function presentWidth(): number {
 
 /** One shared legend: frame / arrow / atlas conventions, behind a (?) toggle. */
 function legendHelpHtml(): string {
-  return `<details class="help"><summary class="helpbtn" title="Legend" aria-label="Legend help">?</summary><div class="helppop"><ul><li>Frame light / dark = White / Black to move</li><li>Thick frame = playable · thin frame = past</li><li>Red frame = check / illegal</li><li>Purple = present column + active timelines</li><li>Arrows: yellow = spatial · periwinkle = time travel · red = check</li><li>Filled = needs move · bold border = present · outline = focus</li></ul><h3>Play</h3><p>Tap a piece, then a target square (or pick a target from the list). Click any board in the grid or on the board map to focus it.</p><h3>Keys</h3><p>←/→ time · ↑/↓ timeline · n next board · u undo · Enter end turn · e e-ink · v Focus/Multiverse · f flip · [ ] step recorded move · Esc clear it.</p></div></details>`;
+  return `<details class="help"><summary class="helpbtn" title="Legend" aria-label="Legend help">?</summary><div class="helppop"><h3>Board states — one language everywhere (grid, map, flat board)</h3><ul><li>Frame light / dark = White / Black to move there</li><li>Green frame = a board you still must play this turn · dashed = optional future board · thin + dimmed = past, read-only</li><li>Purple edge = the present column · purple dot on L = active timeline · faded row = inactive timeline</li><li>Red frame or red ! = check / a move that would lose a king</li><li>Green square = selected piece · dots = legal targets · ring = capture · yellow squares = last move · periwinkle squares = jump departure/landing · dimmed board = this piece cannot reach it</li></ul><h3>Arrows</h3><ul><li>Straight, inside one board, yellow = a normal (spatial) move</li><li>Curved, between boards, periwinkle = time travel / a new timeline</li><li>Red = check · pale arrows = previews for the selected piece</li></ul><h3>Turn order</h3><p>The numbered queue under the turn bar is the order to play the boards in. Play each one, then End turn.</p><h3>Play</h3><p>Tap a piece, then a target square (or pick a target from the list). Click any board in the grid or on the board map to focus it.</p><h3>Keys</h3><p>←/→ time · ↑/↓ timeline · n next board · u undo · Enter end turn · e e-ink · f flip · [ ] step recorded move · Esc clear it.</p></div></details>`;
 }
 
 /** Boards a selected piece can reach (its origin + every target board), or null
@@ -629,6 +632,13 @@ function reachableBoards(): Set<string> | null {
 function reachCls(m: number, t: number): string {
   const r = reachableBoards();
   return view.reachOnly && r && !r.has(`${m},${t}`) ? " unreach" : "";
+}
+
+/** Ordered turn queue: pending boards in present order, current board first. */
+function queueHtml(pendingList: Array<{ m: number; t: number }>): string {
+  if (!game.isTimeTravel || pendingList.length < 2) return "";
+  const chips = pendingList.map((b, i) => `<button class="qchip need${b.m === view.m && b.t === view.t ? " on" : ""}" data-board="${b.m},${b.t}" title="Play board ${i + 1} of ${pendingList.length}: ${boardName(b.m, b.t)}">${i + 1} · ${boardTag(b.m, b.t)}</button>`).join("");
+  return `<div class="queue" aria-label="Boards to play this turn, in order"><span class="rail-lbl">Up next</span>${chips}</div>`;
 }
 
 /** Timeline rail (L chips to each timeline's present, a camera shortcut) +
@@ -724,11 +734,15 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       }
       // C: a spatial last move is an in-board arrow on its destination board only
       const mvArrows = la?.kind === "spatial" && la.tm === m && la.tt === t ? [{ from: sqi(la.fx, la.fy), to: sqi(la.tx, la.ty), kind: "spatial" as const }] : [];
+      // selection previews: same-board targets are drawn in-board here (never in the overlay)
+      if (view.selected && view.selOrigin === `${m},${t}`) { const [sx2, sy2] = view.selected.split(",").map(Number); for (const k of view.targets) { const c = k.split(",").map(Number); if (c[2] === m && c[3] === t) mvArrows.push({ from: sqi(sx2, sy2), to: sqi(c[0], c[1]), kind: "spatial" as const, preview: true }); } }
+      const mvAnim = ANIM_OK() && la?.kind === "spatial" && la.tm === m && la.tt === t && view.selAction == null ? { from: sqi(la.fx, la.fy), to: sqi(la.tx, la.ty) } : null;
+      const isNew = view.selAction == null && la != null && ((la.tm === m && la.tt === t) || (la.kind === "jump" && la.fm === m && t === maxT(m)));
       const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? (need ? "Present" : "Optional · Present") : "Past"].filter(Boolean).join(" · ");
-      const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", tgtBoards.has(`${m},${t}`) ? "tgtboard" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
+      const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", isNew ? "newboard" : "", tgtBoards.has(`${m},${t}`) ? "tgtboard" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
       const bang = isCheck ? `<button class="checkbang" data-check="${m},${t}" title="Show the check on ${boardName(m, t)}" aria-label="Check on ${boardName(m, t)}">!</button>` : "";
       cells.push(
-        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, arrows: mvArrows, dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
+        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, arrows: mvArrows, anim: mvAnim, dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
       );
     }
     return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}" style="grid-template-columns:44px repeat(${maxAll + 1},minmax(0,1fr))">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
@@ -751,6 +765,7 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
     for (const k of view.targets) {
       const c = k.split(",").map(Number);
       if (c.length < 4) continue;
+      if (c[2] === om && c[3] === ot) continue; // same-board previews are drawn in-board by boardSvg, never in this overlay pass
       acts.push({ f: [sx, sy, om, ot], t: [c[0], c[1], c[2], c[3]], kind: c[2] === om && c[3] === ot ? "spatial" : "jump", sel: true });
     }
   }
@@ -758,7 +773,7 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
   // only a jump/branch gets a curved cross-board overlay arrow, from the origin
   // timeline's advanced board (fm, ft+1) to the board the piece landed on.
   const la0 = effAction(); if (la0?.kind === "jump") { const la = la0; const ftAdv = nodeAt(la.fm, la.ft + 1) ? la.ft + 1 : la.ft; acts.push({ f: [la.fx, la.fy, la.fm, ftAdv], t: [la.tx, la.ty, la.tm, la.tt], kind: "jump" }); }
-  for (const a of checkAtk) { const k = kingIdxAt(a.km, a.kt); if (k !== null) acts.push({ f: [a.x, a.y, a.m, a.t], t: [k % 8, Math.floor(k / 8), a.km, a.kt], kind: "check" }); }
+  for (const a of checkAtk) { const k = kingIdxAt(a.km, a.kt); if (k !== null) acts.push({ f: [a.x, a.y, a.m, a.t], t: [k % DX(), Math.floor(k / DX()), a.km, a.kt], kind: "check" }); }
   if (!acts.length) return;
   const gr = grid.getBoundingClientRect();
   if (!gr.width || !gr.height) return;
@@ -780,6 +795,7 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
     if (curved) el.setAttribute("d", `M${q1[0]},${q1[1]} Q${(q1[0] + q2[0]) / 2},${(q1[1] + q2[1]) / 2 - 30} ${q2[0]},${q2[1]}`);
     else { el.setAttribute("x1", `${q1[0]}`); el.setAttribute("y1", `${q1[1]}`); el.setAttribute("x2", `${q2[0]}`); el.setAttribute("y2", `${q2[1]}`); }
     el.setAttribute("class", `mvarr ${a.kind}${a.sel ? " sel" : ""}`); el.setAttribute("marker-end", `url(#mvah-${a.kind})`);
+    el.setAttribute("pathLength", "1");
     svg.appendChild(el);
   }
   grid.appendChild(svg);
@@ -922,6 +938,23 @@ function render(): void {
   const selA = view.selAction != null ? view.actions[view.selAction] ?? null : null;
   const selCaptionHtml = selA && view.selAction != null ? `<div class="selhint">Move ${view.selAction + 1}: ${moveCells[view.selAction] ?? esc(`${sqName(selA.fx, selA.fy)}→${sqName(selA.tx, selA.ty)}`)} from ${esc(boardName(selA.fm, selA.ft))} to ${esc(boardName(selA.tm, selA.tt))}</div>` : "";
 
+  // One notice slot, fixed priority: game over > check > notice > past-board hint
+  const bannerHtml = over
+    ? `<div class="banner over" role="alert"><strong>${over.reason === "checkmate" ? `Checkmate — ${over.winner === 0 ? "White" : "Black"} wins.` : "Stalemate — it's a draw."}</strong> ${over.reason === "checkmate" ? `${turnName} is in check and has no move that resolves it.` : `${turnName} is not in check but has no legal move.`} The board is locked. <button data-act="new">New game</button> <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo last move</button></div>`
+    : inCheck
+      ? `<div class="banner check" role="alert"><strong>Check.</strong> Your king is in check ${tt && checkBoardsList.length ? `on ${checkBoardsList.map((b) => esc(boardName(b.m, b.t))).join(", ")}` : "on the board"} — you must resolve it before you can submit your turn: capture the checking piece, block the attack, or move your king to safety.${atkTxt}${tt ? ' <button data-act="nextboard">Next board needing a move</button>' : ""}</div>`
+      : view.notice
+        ? `<div class="banner warn" role="alert">${esc(view.notice)}</div>`
+        : tt && historical
+          ? `<div class="banner" role="alert"><strong>Past board.</strong> ${esc(boardName(view.m, view.t))} is in the past and read-only — moves only count on a present board that still needs one. <button data-act="nextboard">Next board needing a move</button> <button data-act="present">Jump to present</button></div>`
+          : "";
+  const queue = queueHtml(pending);
+  // flat board arrows: last spatial move, or in-board previews while a piece is selected
+  const focusArrows: Array<{ from: number; to: number; kind: "spatial"; preview?: boolean }> = [];
+  if (!tt && view.selected && selIdx != null) for (const k of view.targets) { const c = k.split(",").map(Number); focusArrows.push({ from: selIdx, to: sqi(c[0], c[1]), kind: "spatial", preview: true }); }
+  else if (!tt && effA?.kind === "spatial") focusArrows.push({ from: sqi(effA.fx, effA.fy), to: sqi(effA.tx, effA.ty), kind: "spatial" });
+  const focusAnim = ANIM_OK() && !tt && effA?.kind === "spatial" && view.selAction == null ? { from: sqi(effA.fx, effA.fy), to: sqi(effA.tx, effA.ty) } : null;
+
   document.body.classList.toggle("eink", view.eink);
 
   const app = document.getElementById("app")!;
@@ -932,25 +965,22 @@ function render(): void {
     <select id="variant" aria-label="variant">${options}</select>
     <button data-act="new">New</button>
     <span class="tools">
-    ${tt ? `<button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button>` : ""}
-    <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f) — a manual flip turns auto-flip off">Flip${view.autoFlip ? " · auto" : ""}</button>
-    <button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
+    ${tt ? `<button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button><button data-act="present" title="Go to the present">Present</button>` : ""}
+    <button data-act="flip" class="ghost ${view.flipped ? "on" : ""}" title="Flip board (f) — a manual flip turns auto-flip off">Flip${view.autoFlip ? " · auto" : ""}</button>
+    <button data-act="eink" class="ghost ${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
     </span>
     ${legendHelpHtml()}
   </header>
   <div class="status turnbar ${g.currentPlayer ? "b" : "w"}" role="status">${status}${turnActions}</div>
-  ${tt && historical ? `<div class="banner" role="alert"><strong>Past board.</strong> ${esc(boardName(view.m, view.t))} is in the past and read-only — moves only count on a present board that still needs one. <button data-act="nextboard">Next board needing a move</button> <button data-act="present">Jump to present</button></div>` : ""}
-  ${over ? `<div class="banner over" role="alert"><strong>${over.reason === "checkmate" ? `Checkmate — ${over.winner === 0 ? "White" : "Black"} wins.` : "Stalemate — it's a draw."}</strong> ${over.reason === "checkmate" ? `${turnName} is in check and has no move that resolves it.` : `${turnName} is not in check but has no legal move.`} The board is locked. <button data-act="new">New game</button> <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo last move</button></div>` : ""}
-  ${!over && inCheck ? `<div class="banner check" role="alert"><strong>Check.</strong> Your king is in check ${tt && checkBoardsList.length ? `on ${checkBoardsList.map((b) => esc(boardName(b.m, b.t))).join(", ")}` : "on the board"} — you must resolve it before you can submit your turn: capture the checking piece, block the attack, or move your king to safety.${atkTxt}${tt ? ' <button data-act="nextboard">Next board needing a move</button>' : ""}</div>` : ""}
-  ${view.notice ? `<div class="banner warn" role="alert">${esc(view.notice)}</div>` : ""}
+  ${bannerHtml}
   <main${mvMode ? ' class="mvmain"' : ""}>
     <section class="center">
       <div class="focushead"${tt ? "" : " hidden"}>
         <span class="focustitle">${tt ? `Multiverse · T${view.t} L${view.m > 0 ? "+" : ""}${view.m}${isPresent ? " · present" : ""}` : "Board"}</span>${tt && checkBoardsList.some((b) => b.m === view.m && b.t === view.t) ? `<button class="checkbang" data-check="${view.m},${view.t}" title="Show the check on this board" aria-label="Check on this board">!</button>` : ""}
         ${tt && kind !== "playable" ? `<span class="focstate ${kind}">${historical ? "Past · read-only" : "No move here"}</span>` : ""}
-        ${tt ? `<span class="viewtoggle" role="group" aria-label="camera"><button data-act="fit">Fit</button><button data-act="zoomout" aria-label="Zoom out">−</button><button data-act="zoomin" aria-label="Zoom in">+</button><button data-act="present">Present</button></span>` : ""}
       </div>
-      ${mvMode ? `<div class="mvpan" id="mvpan"><div class="mvzoom" style="width:${Math.round(view.camZoom * 100)}%">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: effA?.kind === "spatial" ? [{ from: sqi(effA.fx, effA.fy), to: sqi(effA.tx, effA.ty), kind: "spatial" as const }] : [], dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
+      ${queue}
+      ${mvMode ? `<div class="mvpan" id="mvpan"><div class="mvzoom" style="width:${Math.round(view.camZoom * 100)}%">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: focusArrows, anim: focusAnim, dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
       ${railsHtml()}<div class="only-mobile">${minimapHtml()}</div>
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
@@ -960,7 +990,7 @@ function render(): void {
       ${tt ? `<div class="box mapbox only-desktop"><h2>Board map</h2>${minimapHtml()}</div>` : ""}
     </aside>
   </main>
-  ${tt ? `<nav class="actionbar" aria-label="Turn actions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button><button data-act="zoom">${view.camBoard ? "Fit all" : "Zoom board"}</button></nav>` : ""}`;
+  <nav class="actionbar" aria-label="Turn actions">${tt ? `<button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button>` : ""}<button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>${tt ? `<button data-act="zoom">${view.camBoard ? "Fit all" : "Zoom board"}</button>` : ""}${canSubmit ? `<button class="primary" data-act="submit">End turn</button>` : ""}</nav>`;
   if (mvMode) { drawMvArrows(checkAtk); applyCamera(); }
   if (window.innerWidth >= 1024) document.querySelectorAll("details.panel").forEach((d) => { (d as HTMLDetailsElement).open = true; });
 }
