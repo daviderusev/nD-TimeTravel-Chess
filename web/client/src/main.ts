@@ -824,7 +824,18 @@ function applyCamera(): void {
   // on narrow screens the fitted pane hugs the grid, so its height is the
   // grid's height, and the next fit would shrink to match, forever.
   const center = pan.parentElement?.parentElement as HTMLElement | null;
-  if (center) {
+  if (window.innerWidth <= 1023) {
+    // narrow layout: the pane hugs the grid, so its height (and the centre
+    // column's) depends on the cell. Measure the budget from the viewport and
+    // the chrome instead — otherwise every tap shrinks the board a little.
+    let used = 0;
+    if (center) for (const ch of Array.from(center.children)) if (ch !== pan.parentElement) used += (ch as HTMLElement).offsetHeight + 8;
+    const chrome = (document.querySelector(".top") as HTMLElement | null)?.offsetHeight ?? 0;
+    const turn = (document.querySelector(".turnbar") as HTMLElement | null)?.offsetHeight ?? 0;
+    const act = (document.querySelector(".actionbar") as HTMLElement | null)?.offsetHeight ?? 0;
+    const avail = window.innerHeight - chrome - turn - act - used - 16;
+    if (avail > 120) paneH = avail;
+  } else if (center) {
     let used = 0;
     for (const ch of Array.from(center.children)) if (ch !== pan.parentElement) used += (ch as HTMLElement).offsetHeight + 8;
     const avail = center.clientHeight - used;
