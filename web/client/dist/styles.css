@@ -197,6 +197,7 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .mvarr.spatial { stroke: #d9a400; }
 .mvarr.jump { stroke: #7c5cd6; }
 .mvarr.check { stroke: var(--danger); }
+.mvarr.sel { stroke-width: 2; opacity: .5; }
 .pc { pointer-events: none; font-size: .78px; paint-order: stroke fill; stroke-linejoin: round; stroke-width: .035; }
 .pc.w { fill: #f8f8f8; stroke: #161512; }
 .pc.b { fill: #161512; stroke: #f8f8f8; }

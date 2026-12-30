@@ -38,11 +38,12 @@ interface View {
   notice: string | null;
   reachOnly: boolean; // dim every board the selected piece cannot reach
   checkPeek: string | null; // "m,t" whose check highlight a clicked "!" badge pins
+  autoFlip: boolean; // orient boards to the side to move; manual Flip turns it off
 }
 let overState: ReturnType<Game["gameOver"]> = null;
 
 let game: Game;
-let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, flipped: false, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
+let view: View = { m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, eink: false, flipped: false, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null, autoFlip: true };
 
 const SAVE_KEY = "ndchess:v1";
 
@@ -51,7 +52,7 @@ const SAVE_KEY = "ndchess:v1";
 function fresh(variantId: string): void {
   game = createGame({ variant: variantId, autoSubmitTurn: true });
   overState = null;
-  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: view.mode, atlasPage: 0, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
+  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: view.mode, atlasPage: 0, flipped: false, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
   ensureFocus();
 }
 
@@ -65,6 +66,8 @@ function save(): void {
         pending: serializeMoves(game.pendingMoves),
         eink: view.eink,
         flipped: view.flipped,
+        autoFlip: view.autoFlip,
+        actions: view.actions,
         mode: view.mode,
         m: view.m,
         t: view.t,
@@ -82,8 +85,20 @@ function load(): void {
       const s = JSON.parse(raw);
       if (s && typeof s.variant === "string" && VARIANTS[s.variant]) {
         game = createGame({ variant: s.variant, autoSubmitTurn: true });
-        game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
-        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: !!s.flipped, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
+        const dTurns = deserializeTurns(s.turns ?? []);
+        const dPending = deserializeMoves(s.pending ?? []);
+        game.loadHistory(dTurns, dPending);
+        const autoFlip = s.autoFlip !== false;
+        let acts: LastAction[] = Array.isArray(s.actions) ? s.actions : [];
+        let lb: Record<string, number[]> = {};
+        if (acts.length) {
+          for (const a of acts) if (a.hl) Object.assign(lb, a.hl);
+        } else if (dTurns.length || dPending.length) {
+          const rb = rebuildActions(dTurns, dPending); // pre-actions save: replay to rebuild records
+          acts = rb.actions;
+          lb = rb.lastByBoard;
+        }
+        view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: autoFlip ? game.currentPlayer === 1 : !!s.flipped, autoFlip, lastByBoard: lb, lastAction: acts[acts.length - 1] ?? null, actions: acts, selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
         ensureFocus();
         if (!s.mode && game.isTimeTravel) view.mode = window.innerWidth >= 1024 ? "multiverse" : "focus"; // no saved choice: grid on desktop, Focus on mobile
         return;
@@ -197,6 +212,67 @@ function advancedM(before: Map<number, number>, targetT: number, originM: number
   if (hits.length === 1) return hits[0];
   const nonOrigin = hits.filter((m) => m !== originM);
   return nonOrigin.length === 1 ? nonOrigin[0] : null;
+}
+
+type MoveT = Game["turns"][number][number];
+
+/** Record for one played ply, computed from the post-move state of the global
+ *  game (shared by live play in playTarget and by reload replay). */
+function buildAction(from: number[], to: number[], before: Map<number, number>, mover: number): { rec: LastAction; destM: number | null } {
+  const fx = from[0], fy = from[1], originM = from[2] ?? 0, originT = from[3] ?? 0;
+  const fromIdx = fx + 8 * fy;
+  const toIdx = to[0] + 8 * to[1];
+  let destM: number | null = null;
+  const hl: Record<string, number[]> = {};
+  if (!game.isTimeTravel) {
+    hl["0,0"] = [fromIdx, toIdx];
+  } else if (to.length < 4 || (to[2] === originM && to[3] === originT)) {
+    // standard move: the timeline advanced in place, so both squares show on its new present board
+    hl[`${originM},${maxT(originM)}`] = [fromIdx, toIdx];
+  } else {
+    // time-travel move: from-square on the advanced origin board, to-square where the piece now sits
+    hl[`${originM},${maxT(originM)}`] = [fromIdx];
+    const destT = to[3] + 1;
+    destM = advancedM(before, destT, originM) ?? to[2];
+    hl[`${destM},${destT}`] = [toIdx];
+  }
+  const kind: LastAction["kind"] = !game.isTimeTravel || to.length < 4 || (to[2] === originM && to[3] === originT) ? "spatial" : "jump";
+  const rec: LastAction = { fx, fy, fm: originM, ft: originT, tx: to[0], ty: to[1], tm: game.isTimeTravel ? (kind === "spatial" ? originM : (destM ?? to[2])) : 0, tt: game.isTimeTravel ? (kind === "spatial" ? maxT(originM) : to[3] + 1) : 0, kind, by: mover, hl };
+  return { rec, destM };
+}
+
+/** Fallback for saves written before actions were persisted: replay the
+ *  stored moves on a scratch game and rebuild the action records. */
+function rebuildActions(turns: MoveT[][], pending: MoveT[]): { actions: LastAction[]; lastByBoard: Record<string, number[]> } {
+  const actions: LastAction[] = [];
+  const lastByBoard: Record<string, number[]> = {};
+  const real = game;
+  try {
+    const scratch = createGame({ variant: real.variantId, autoSubmitTurn: false });
+    game = scratch;
+    const applyAll = (moves: MoveT[]): void => {
+      for (const mv of moves) {
+        const c0 = mv.commands?.[0];
+        if (!c0) continue;
+        const before = timelineMaxMap();
+        const mover = scratch.currentPlayer;
+        if (!scratch.applyMove(c0.from as Coord, c0.to as Coord)) continue;
+        const { rec } = buildAction(c0.from, c0.to, before, mover);
+        actions.push(rec);
+        Object.assign(lastByBoard, rec.hl);
+      }
+    };
+    for (const turn of turns) {
+      applyAll(turn);
+      scratch.submitTurn();
+    }
+    applyAll(pending);
+  } catch {
+    /* unrebuildable save: live play still works, records stay empty */
+  } finally {
+    game = real;
+  }
+  return { actions, lastByBoard };
 }
 
 function ensureFocus(): void {
@@ -361,25 +437,9 @@ function playTarget(i: number): void {
     view.illegal = `${originM},${originT}`; // red frame on the board that would lose its king
     return; // keep the selection so the player can retry
   }
-  const fromIdx = fx + 8 * fy;
-  const toIdx = to[0] + 8 * to[1];
-  let destM: number | null = null;
-  const hl: Record<string, number[]> = {};
-  if (!game.isTimeTravel) {
-    hl["0,0"] = [fromIdx, toIdx];
-  } else if (to.length < 4 || (to[2] === originM && to[3] === originT)) {
-    // standard move: the timeline advanced in place, so both squares show on its new present board
-    hl[`${originM},${maxT(originM)}`] = [fromIdx, toIdx];
-  } else {
-    // time-travel move: from-square on the advanced origin board, to-square where the piece now sits
-    hl[`${originM},${maxT(originM)}`] = [fromIdx];
-    const destT = to[3] + 1;
-    destM = advancedM(before, destT, originM) ?? to[2];
-    hl[`${destM},${destT}`] = [toIdx];
-  }
-  Object.assign(view.lastByBoard, hl);
-  const laKind: LastAction["kind"] = !game.isTimeTravel || to.length < 4 || (to[2] === originM && to[3] === originT) ? "spatial" : "jump";
-  view.lastAction = { fx, fy, fm: originM, ft: originT, tx: to[0], ty: to[1], tm: game.isTimeTravel ? (laKind === "spatial" ? originM : (destM ?? to[2])) : 0, tt: game.isTimeTravel ? (laKind === "spatial" ? maxT(originM) : to[3] + 1) : 0, kind: laKind, by: mover, hl };
+  const { rec, destM } = buildAction(game.isTimeTravel ? [fx, fy, originM, originT] : [fx, fy], to, before, mover);
+  Object.assign(view.lastByBoard, rec.hl);
+  view.lastAction = rec;
   view.actions.push(view.lastAction); // per-ply record; not cleared on submit, so indexes stay aligned with the moves list
   view.selAction = null;
   view.illegal = null;
@@ -707,7 +767,7 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
       const bang = isCheck ? `<button class="checkbang" data-check="${m},${t}" title="Show the check on ${boardName(m, t)}" aria-label="Check on ${boardName(m, t)}">!</button>` : "";
       cells.push(
-        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Focus ${boardName(m, t)}${states ? ` · ${states}` : ""}" aria-label="Focus ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, cls: "mvboard", bsq: `${m},${t}` })}</div>`,
+        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Focus ${boardName(m, t)}${states ? ` · ${states}` : ""}" aria-label="Focus ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, cls: "mvboard", bsq: `${m},${t}`, flip: view.flipped })}</div>`,
       );
     }
     return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}" style="grid-template-columns:44px repeat(${maxAll + 1},minmax(148px,1fr))">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
@@ -721,13 +781,24 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
   const grid = document.querySelector(".mvgrid");
   if (!grid) return;
   type Pt = readonly [number, number, number, number];
-  const acts: Array<{ f: Pt; t: Pt; kind: string }> = [];
+  const acts: Array<{ f: Pt; t: Pt; kind: string; sel?: boolean }> = [];
+  // Selection arrows first (drawn under last-move/check arrows): one per legal
+  // target of the selected piece, straight in-board, curved across boards.
+  if (view.selected && view.selOrigin) {
+    const [sx, sy] = view.selected.split(",").map(Number);
+    const [om, ot] = view.selOrigin.split(",").map(Number);
+    for (const k of view.targets) {
+      const c = k.split(",").map(Number);
+      if (c.length < 4) continue;
+      acts.push({ f: [sx, sy, om, ot], t: [c[0], c[1], c[2], c[3]], kind: c[2] === om && c[3] === ot ? "spatial" : "jump", sel: true });
+    }
+  }
   const la0 = effAction(); if (la0) { const la = la0; acts.push({ f: [la.fx, la.fy, la.fm, la.ft === la.tt && la.kind === "spatial" ? la.ft : la.ft, ], t: [la.tx, la.ty, la.tm, la.tt], kind: la.kind }); acts[0].f = [la.fx, la.fy, la.fm, la.kind === "spatial" ? la.tt : la.ft]; }
   for (const a of checkAtk) { const k = kingIdxAt(a.km, a.kt); if (k !== null) acts.push({ f: [a.x, a.y, a.m, a.t], t: [k % 8, Math.floor(k / 8), a.km, a.kt], kind: "check" }); }
   if (!acts.length) return;
   const gr = grid.getBoundingClientRect();
   if (!gr.width || !gr.height) return;
-  const pos = (x: number, y: number, m: number, t: number) => { const el = grid.querySelector(`[data-mvcell="${m},${t}"] .board`); if (!el) return null; const r = el.getBoundingClientRect(); return [r.left - gr.left + ((x + 0.5) / 8) * r.width, r.top - gr.top + ((7 - y + 0.5) / 8) * r.height] as const; };
+  const pos = (x: number, y: number, m: number, t: number) => { const el = grid.querySelector(`[data-mvcell="${m},${t}"] .board`); if (!el) return null; const r = el.getBoundingClientRect(); const vx = view.flipped ? 7 - x : x; const vy = view.flipped ? y : 7 - y; return [r.left - gr.left + ((vx + 0.5) / 8) * r.width, r.top - gr.top + ((vy + 0.5) / 8) * r.height] as const; };
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "mvarrows"); svg.setAttribute("viewBox", `0 0 ${gr.width} ${gr.height}`);
@@ -744,7 +815,7 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
     const el = document.createElementNS(NS, curved ? "path" : "line");
     if (curved) el.setAttribute("d", `M${q1[0]},${q1[1]} Q${(q1[0] + q2[0]) / 2},${(q1[1] + q2[1]) / 2 - 30} ${q2[0]},${q2[1]}`);
     else { el.setAttribute("x1", `${q1[0]}`); el.setAttribute("y1", `${q1[1]}`); el.setAttribute("x2", `${q2[0]}`); el.setAttribute("y2", `${q2[1]}`); }
-    el.setAttribute("class", `mvarr ${a.kind}`); el.setAttribute("marker-end", `url(#mvah-${a.kind})`);
+    el.setAttribute("class", `mvarr ${a.kind}${a.sel ? " sel" : ""}`); el.setAttribute("marker-end", `url(#mvah-${a.kind})`);
     svg.appendChild(el);
   }
   grid.appendChild(svg);
@@ -752,6 +823,7 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
 
 function render(): void {
   const g = game;
+  if (view.autoFlip) view.flipped = g.currentPlayer === 1; // hot-seat: side to move at the bottom
   const tt = g.isTimeTravel;
   const node = tt ? nodeAt(view.m, view.t) : g.mv.getNode(0, 0);
   const pieces: ArrayLike<number> = node ? node.pieces : new Int32Array(64);
@@ -864,7 +936,7 @@ function render(): void {
     <select id="variant" aria-label="variant">${options}</select>
     <button data-act="new">New</button>
     <span class="tools">
-    <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f)">Flip</button>
+    <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f) — a manual flip turns auto-flip off">Flip${view.autoFlip ? " · auto" : ""}</button>
     <button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
     </span>
     ${legendHelpHtml()}
@@ -937,7 +1009,7 @@ function handleAct(act: string): void {
   else if (act === "undo") doUndo();
   else if (act === "submit") doSubmit();
   else if (act === "eink") view.eink = !view.eink;
-  else if (act === "flip") view.flipped = !view.flipped;
+  else if (act === "flip") { view.autoFlip = false; view.flipped = !view.flipped; }
   else if (act === "reach") view.reachOnly = !view.reachOnly;
   else if (act === "view:focus") view.mode = "focus";
   else if (act === "view:multiverse") view.mode = "multiverse";
@@ -1105,7 +1177,7 @@ function boot(): void {
     else if (k === "u") doUndo();
     else if (k === "Enter") doSubmit();
     else if (k === "e") view.eink = !view.eink;
-    else if (k === "f") view.flipped = !view.flipped;
+    else if (k === "f") { view.autoFlip = false; view.flipped = !view.flipped; }
     else if (k === "v") view.mode = view.mode === "multiverse" ? "focus" : "multiverse";
     else return;
     ev.preventDefault();
