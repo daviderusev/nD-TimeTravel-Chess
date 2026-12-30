@@ -151,6 +151,8 @@ function gridDims(): { cols: number; rows: number } {
 }
 const fitCell = (): number => { const d = gridDims(); return fitCellPx(paneWPx(), paneHPx(), d.cols, d.rows, GAP()); };
 const cellPx = (): number => (view.camBoard ? zoomCellPx(paneWPx(), paneHPx()) : Math.max(72, Math.round(fitCell() * view.camZoom)));
+/** Zoom ceiling: the level at which the active (focused) board exactly fits the pane. */
+const maxZoom = (): number => Math.max(1, zoomCellPx(paneWPx(), paneHPx()) / fitCell());
 const gridWPx = (): number => { const d = gridDims(); return 44 + d.cols * cellPx() + (d.cols - 1) * GAP(); };
 function sizeZoomEl(el: HTMLElement | null): void { if (el) { el.style.setProperty("--cell", `${cellPx()}px`); el.style.width = `${gridWPx()}px`; } }
 let lastFocusKey = ""; // focus board as of the last applyCamera: a change means "centre it"
@@ -841,6 +843,7 @@ function applyCamera(): void {
     const avail = center.clientHeight - used;
     if (avail > 120) paneH = avail;
   } else if (pan.clientHeight) paneH = pan.clientHeight;
+  if (!view.camBoard && view.camZoom > maxZoom()) view.camZoom = maxZoom();
   const zoomEl = pan.querySelector(".mvzoom") as HTMLElement | null;
   const cell = pan.querySelector(`[data-mvcell="${view.m},${view.t}"]`) as HTMLElement | null;
   const cmd = view.camCmd;
@@ -1084,7 +1087,7 @@ function handleAct(act: string): void {
   else if (act === "map") view.mapOpen = !view.mapOpen;
   else if (act === "fit") { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; }
   else if (act === "zoom") { if (view.camBoard === `${view.m},${view.t}`) { view.camZoom = 1; view.camBoard = null; view.camCmd = "fit"; } else { view.camBoard = `${view.m},${view.t}`; view.camCmd = "zoom"; } }
-  else if (act === "zoomin") { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(12, view.camZoom * 1.25); view.camCmd = "scroll"; }
+  else if (act === "zoomin") { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(maxZoom(), view.camZoom * 1.25); view.camCmd = "scroll"; }
   else if (act === "zoomout") { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.max(1, view.camZoom / 1.25); if (view.camZoom === 1) view.camBoard = null; view.camCmd = "scroll"; }
   else if (act === "t-1") stepT(-1);
   else if (act === "t+1") stepT(1);
@@ -1099,11 +1102,11 @@ function boot(): void {
   load();
   const app = document.getElementById("app")!;
   app.addEventListener("scroll", (e) => { const t = e.target as HTMLElement; if (t.id === "mvpan") { view.camX = t.scrollLeft; view.camY = t.scrollTop; } }, true);
-  app.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; if (!(e.target as HTMLElement).closest?.(".mvpan")) return; e.preventDefault(); view.camZoom = Math.min(12, Math.max(1, view.camZoom * (e.deltaY < 0 ? 1.12 : 0.89))); if (view.camZoom === 1) view.camBoard = null; view.camCmd = "scroll"; save(); render(); }, { passive: false });
+  app.addEventListener("wheel", (e) => { if (!e.ctrlKey) return; if (!(e.target as HTMLElement).closest?.(".mvpan")) return; e.preventDefault(); view.camZoom = Math.min(maxZoom(), Math.max(1, view.camZoom * (e.deltaY < 0 ? 1.12 : 0.89))); if (view.camZoom === 1) view.camBoard = null; view.camCmd = "scroll"; save(); render(); }, { passive: false });
   const pinch = new Map<number, { x: number; y: number }>();
   let pinchD = 0;
   app.addEventListener("pointerdown", (e) => { if ((e.target as HTMLElement).closest?.(".mvpan")) pinch.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
-  window.addEventListener("pointermove", (e) => { if (!pinch.has(e.pointerId)) return; pinch.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch.size === 2) { const [a, b] = [...pinch.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinchD && d) { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(12, Math.max(1, view.camZoom * (d / pinchD))); sizeZoomEl(document.querySelector(".mvzoom") as HTMLElement | null); } pinchD = d; } });
+  window.addEventListener("pointermove", (e) => { if (!pinch.has(e.pointerId)) return; pinch.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pinch.size === 2) { const [a, b] = [...pinch.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (pinchD && d) { if (view.camBoard) { view.camZoom = zoomCellPx(paneWPx(), paneHPx()) / fitCell(); view.camBoard = null; } view.camZoom = Math.min(maxZoom(), Math.max(1, view.camZoom * (d / pinchD))); sizeZoomEl(document.querySelector(".mvzoom") as HTMLElement | null); } pinchD = d; } });
   window.addEventListener("resize", () => { paneW = 0; paneH = 0; render(); });
   window.addEventListener("pointerup", (e) => { if (pinch.delete(e.pointerId)) { pinchD = 0; view.camCmd = "scroll"; save(); } });
   window.addEventListener("pointercancel", (e) => { pinch.delete(e.pointerId); pinchD = 0; });
