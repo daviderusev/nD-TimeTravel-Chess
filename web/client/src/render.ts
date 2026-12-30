@@ -30,6 +30,8 @@ const GLYPH: Record<number, string> = {
 
 /** Both colours use the solid glyph; CSS (.pc.w / .pc.b) paints fill + outline. */
 export function glyph(piece: number): string {
+  const t = pieceType(piece);
+  if (t === 0 || t === 30) return ""; // empty / ghost pawn: never a real piece glyph
   return GLYPH[pieceType(piece)] ?? "\u265F";
 }
 
@@ -80,9 +82,15 @@ export function boardSvg(o: BoardOpts): string {
         );
       }
       if (p) {
-        parts.push(
-          `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
-        );
+        if (pieceType(p) === 30) {
+          parts.push(
+            `<circle class="ghost-ring" cx="${vx + 0.5}" cy="${vy + 0.5}" r="0.34"/><text class="ghost-txt" x="${vx + 0.5}" y="${vy + 0.56}" text-anchor="middle">e.p.</text>`,
+          );
+        } else {
+          parts.push(
+            `<text class="pc ${pieceColor(p) === 0 ? "w" : "b"}" x="${vx + 0.5}" y="${vy + 0.8}" text-anchor="middle">${glyph(p)}</text>`,
+          );
+        }
       }
       parts.push(`</g>`);
     }

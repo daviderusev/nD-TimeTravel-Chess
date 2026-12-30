@@ -47,24 +47,37 @@ export function pieceLetter(piece: number): string {
   return pieceColor(piece) === 0 ? letter : letter.toLowerCase();
 }
 
-/** Text for one command; the main command of a move carries the full move text. */
-export function commandText(cmd: Command): string {
-  const from = cmd.from;
-  const to = cmd.to;
-  const letter = pieceLetter(cmd.pfrom);
-  const sameBoard =
-    from.length <= 2 || (from[2] === to[2] && from[3] === to[3]);
-  const ghostTarget = pieceType(cmd.pto) === 30;
-  const capture = cmd.pto !== 0 && (!ghostTarget || pieceType(cmd.pfrom) === 6);
-  let s = letter + squareName(from[0], from[1]);
-  s += capture ? "x" : "→";
-  s += squareName(to[0], to[1]);
-  if (!sameBoard && from.length > 2) {
-    s += ` ${boardName(from[2], from[3])}→${boardName(to[2], to[3])}`;
-  } else if (from.length > 2) {
-    s += ` ${boardName(from[2], from[3])}`;
+/** SAN-style text for a main command (+ its generated extra commands). */
+function algebraic(main: Command, extra: Command[]): string {
+  const from = main.from;
+  const to = main.to;
+  const type = pieceType(main.pfrom);
+  const isPawn = [6, 13, 15, 26, 27, 28, 29].includes(type);
+  const enPassant = extra.some((c) => c.pfrom === 0 && pieceType(c.pto) === 6) || pieceType(main.pto) === 30;
+  const capture = enPassant || (main.pto !== 0 && pieceType(main.pto) !== 30);
+  const dest = squareName(to[0], to[1]);
+  const cross = from.length > 2 && to.length > 2 && (from[2] !== to[2] || from[3] !== to[3]);
+  let s: string;
+  if (type === 1 && Math.abs(to[0] - from[0]) === 2 && to[1] === from[1]) {
+    s = to[0] > from[0] ? "O-O" : "O-O-O";
+  } else if (cross) {
+    s = `${isPawn ? "" : (LETTERS[type] ?? "")}${squareName(from[0], from[1])}→${dest}`;
+  } else if (isPawn) {
+    s = capture ? `${FILES[from[0]]}x${dest}` : dest;
+  } else {
+    s = `${LETTERS[type] ?? "?"}${capture ? "x" : ""}${dest}`;
   }
+  for (const cmd of extra) {
+    const t = pieceType(cmd.pfrom);
+    if (t !== 0 && t !== 30 && cmd.pto === main.pfrom && type !== t) s += `=${LETTERS[t] ?? "Q"}`;
+  }
+  if (enPassant) s += " e.p.";
+  if (cross) s += ` T${from[3]} L${from[2]}→T${to[3]} L${to[2]}`;
   return s;
+}
+
+export function commandText(cmd: Command): string {
+  return algebraic(cmd, []);
 }
 
 /**
@@ -74,23 +87,8 @@ export function commandText(cmd: Command): string {
 export function moveText(move: Move): string {
   const [main, ...extra] = move.commands;
   if (!main) return "(empty)";
-  let s = commandText(main);
-  const mainType = pieceType(main.pfrom);
-  const mainColor = pieceColor(main.pfrom);
-  for (const cmd of extra) {
-    const t = pieceType(cmd.pfrom);
-    if (t === 30) {
-      // ghost pawn placed at the midpoint of a double step
-      s += ` gh@${squareName(cmd.from[0], cmd.from[1])}`;
-    } else if (cmd.pfrom === 0 && pieceType(cmd.pto) === 6) {
-      // en passant: captured pawn removed (same square as target when to == from)
-      s += " e.p.";
-    } else if (t !== 0 && cmd.pto === main.pfrom && mainType !== t) {
-      // promotion command: pfrom = promoted piece, pto = pawn
-      s += `=${LETTERS[t] ?? "Q"}${mainColor === 0 ? "" : ""}`;
-    }
-  }
-  return s;
+  // Ghost-pawn commands are deliberately ignored: no "gh@e3" in SAN.
+  return algebraic(main, extra);
 }
 
 export function turnText(moves: Move[]): string {

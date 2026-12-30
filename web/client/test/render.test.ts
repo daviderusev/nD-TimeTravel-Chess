@@ -12,6 +12,17 @@ test("glyph: solid glyph for both colours (CSS paints .pc.w / .pc.b)", () => {
   expect(glyph(65)).toBe("\u265A");
   expect(glyph(6)).toBe("\u265F"); // pawn glyph, both colours
   expect(glyph(70)).toBe("\u265F");
+  expect(glyph(30)).toBe(""); // ghost pawn is not a piece
+  expect(glyph(94)).toBe("");
+});
+
+test("boardSvg draws a ghost pawn as a dashed e.p. ring, not a pawn", () => {
+  const pieces = new Array(64).fill(0);
+  pieces[4 + 8 * 2] = 30; // ghost pawn e3
+  const svg = boardSvg({ pieces });
+  expect(svg).toContain("ghost-ring");
+  expect(svg).toContain("e.p.");
+  expect(svg).not.toContain('class="pc ');
 });
 
 test("boardSvg draws 64 squares, pieces only where occupied, and data-sq when clickable", () => {

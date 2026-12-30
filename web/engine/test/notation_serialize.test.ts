@@ -7,15 +7,15 @@ test("notation: opening knight move text (TT: same board)", () => {
   const g = createGame({ variant: "tt-standard" });
   const mv = g.applyMove([6, 0, 0, 0], [5, 2, 0, 0])!;
   expect(mv).not.toBeNull();
-  expect(moveText(mv)).toBe("Ng1→f3 m0·t0");
-  expect(commandText(mv.commands[0])).toContain("Ng1");
+  expect(moveText(mv)).toBe("Nf3");
+  expect(commandText(mv.commands[0])).toContain("Nf3");
   expect(squareName(4, 1)).toBe("e2");
 });
 
 test("notation: pawn double step shows ghost placement, capture shows x", () => {
   const g = createGame({ variant: "flat-8x8" });
   const mv = g.applyMove([4, 1], [4, 3])!; // e2-e4
-  expect(moveText(mv)).toBe("Pe2→e4 gh@e3");
+  expect(moveText(mv)).toBe("e4");
   g.applyMove([0, 6], [0, 4]); // a7-a5
   g.applyMove([4, 3], [4, 4]); // e5
   g.applyMove([3, 6], [3, 4]); // d7-d5 (ghost at d6)
@@ -32,7 +32,7 @@ test("notation: time-travel move includes both boards", () => {
   expect(mv).not.toBeNull();
   const text = moveText(mv);
   expect(text).toContain("Nf3→h3");
-  expect(text).toContain("m0·t2→m0·t0");
+  expect(text).toContain("T2 L0→T0 L0");
   expect(coordText([4, 1, 0, 2])).toBe("e2@m0·t2");
   expect(turnText([mv])).toBe(text);
 });
