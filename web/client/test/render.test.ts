@@ -27,6 +27,21 @@ test("boardSvg never draws a ghost pawn: type 30 is invisible on every board", (
   expect((svg.match(/<text class="pc /g) ?? []).length).toBe(1); // only the real pawn
 });
 
+test("boardSvg renders a 5x5 board for the 5x5 variants", () => {
+  const pieces = new Array(25).fill(0);
+  pieces[4 + 5 * 1] = 6; // white pawn e2
+  pieces[0] = 5; // white rook a1
+  const svg = boardSvg({ pieces, dx: 5, dy: 5, labels: true, sqAttr: true });
+  expect((svg.match(/data-sq=/g) ?? []).length).toBe(25);
+  expect(svg).toContain('viewBox="-0.02 -0.02 5.04 5.04"');
+  expect(svg).toContain('data-sq="4,4"');
+  expect(svg).not.toContain('data-sq="5,0"');
+  expect(svg).not.toContain('data-sq="7,7"');
+  expect((svg.match(/<text class="pc /g) ?? []).length).toBe(2);
+  const flipped = boardSvg({ pieces, dx: 5, dy: 5, flip: true });
+  expect(flipped).toContain('viewBox="-0.02 -0.02 5.04 5.04"');
+});
+
 test("boardSvg draws 64 squares, pieces only where occupied, and data-sq when clickable", () => {
   const pieces = new Array(64).fill(0);
   pieces[4 + 8 * 1] = 6; // white pawn e2

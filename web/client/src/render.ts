@@ -40,7 +40,10 @@ export interface BoardArrow { from: number; to: number; kind: "spatial" | "jump"
 
 export interface BoardOpts {
   pieces: ArrayLike<number>;
-  /** square index x + 8y */
+  /** board width in files (default 8); index = x + dx*y */
+  dx?: number;
+  /** board height in ranks (default 8) */
+  dy?: number;
   selected?: number | null;
   last?: Set<number> | null;
   targets?: Set<number> | null;
@@ -58,15 +61,17 @@ export interface BoardOpts {
   bsq?: string;
 }
 
-/** Render an 8x8 board as SVG. Squares carry data-sq="x,y" when sqAttr is set. */
+/** Render a dx x dy board as SVG. Squares carry data-sq="x,y" when sqAttr is set. */
 export function boardSvg(o: BoardOpts): string {
+  const dx = o.dx ?? 8;
+  const dy = o.dy ?? 8;
   const parts: string[] = [];
-  for (let y = 7; y >= 0; y--) {
-    for (let x = 0; x < 8; x++) {
-      const i = x + 8 * y;
+  for (let y = dy - 1; y >= 0; y--) {
+    for (let x = 0; x < dx; x++) {
+      const i = x + dx * y;
       const p = (o.pieces[i] ?? 0) | 0;
-      const vx = o.flip ? 7 - x : x;
-      const vy = o.flip ? y : 7 - y;
+      const vx = o.flip ? dx - 1 - x : x;
+      const vy = o.flip ? y : dy - 1 - y;
       let cls = "sq" + ((x + y) % 2 === 1 ? " d" : " l");
       if (o.selected === i) cls += " sel";
       if (o.last && o.last.has(i)) cls += " last";
@@ -93,7 +98,7 @@ export function boardSvg(o: BoardOpts): string {
     }
   }
   if (o.arrows?.length) {
-    const ctr = (idx: number) => { const x = idx % 8, y = Math.floor(idx / 8); const vx = o.flip ? 7 - x : x; const vy = o.flip ? y : 7 - y; return [vx + 0.5, vy + 0.5] as const; };
+    const ctr = (idx: number) => { const x = idx % dx, y = Math.floor(idx / dx); const vx = o.flip ? dx - 1 - x : x; const vy = o.flip ? y : dy - 1 - y; return [vx + 0.5, vy + 0.5] as const; };
     parts.push(`<defs>${["spatial", "jump", "check"].map((k) => `<marker id="ah-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="1.6" markerHeight="1.6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="ah-${k}"/></marker>`).join("")}</defs>`);
     for (const a of o.arrows) {
       const [x1, y1] = ctr(a.from); const [x2, y2] = ctr(a.to);
@@ -102,14 +107,14 @@ export function boardSvg(o: BoardOpts): string {
     }
   }
   if (o.labels) {
-    for (let vx = 0; vx < 8; vx++) {
-      const x = o.flip ? 7 - vx : vx;
-      parts.push(`<text class="lb" x="${vx + 0.93}" y="7.88" text-anchor="end">${FILES[x]}</text>`);
+    for (let vx = 0; vx < dx; vx++) {
+      const x = o.flip ? dx - 1 - vx : vx;
+      parts.push(`<text class="lb" x="${vx + 0.93}" y="${dy - 0.12}" text-anchor="end">${FILES[x]}</text>`);
     }
-    for (let y = 0; y < 8; y++) {
-      const vy = o.flip ? y : 7 - y;
+    for (let y = 0; y < dy; y++) {
+      const vy = o.flip ? y : dy - 1 - y;
       parts.push(`<text class="lb" x="0.07" y="${vy + 0.24}">${y + 1}</text>`);
     }
   }
-  return `<svg class="board ${o.cls ?? ""}" viewBox="-0.02 -0.02 8.04 8.04" role="img" aria-label="board">${parts.join("")}</svg>`;
+  return `<svg class="board ${o.cls ?? ""}" viewBox="-0.02 -0.02 ${dx + 0.04} ${dy + 0.04}" role="img" aria-label="board">${parts.join("")}</svg>`;
 }

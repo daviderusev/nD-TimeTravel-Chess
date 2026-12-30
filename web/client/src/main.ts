@@ -128,6 +128,11 @@ function coord(x: number, y: number, m = view.m, t = view.t): Coord {
   return game.isTimeTravel ? [x, y, m, t] : [x, y];
 }
 
+/** Spatial dims of the current variant (5x5 variants are not 8x8). */
+const DX = (): number => game.dims[0] || 8;
+const DY = (): number => game.dims[1] || 8;
+const sqi = (x: number, y: number): number => x + DX() * y;
+
 function isPresentBoard(m = view.m, t = view.t): boolean {
   return !game.isTimeTravel || t === maxT(m);
 }
@@ -180,7 +185,7 @@ function frameCls(m: number, t: number, ctx: PresentCtx, isCheck = false): strin
 function kingIdxAt(m: number, t: number): number | null {
   const node = nodeAt(m, t);
   if (!node) return null;
-  for (let i = 0; i < 64; i++) { const p = (node.pieces[i] ?? 0) | 0; if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) return i; }
+  for (let i = 0; i < DX() * DY(); i++) { const p = (node.pieces[i] ?? 0) | 0; if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) return i; }
   return null;
 }
 
@@ -188,17 +193,17 @@ function kingIdxAt(m: number, t: number): number | null {
 function attackersTo(km: number, kt: number): Array<{ x: number; y: number; m: number; t: number }> {
   const k = kingIdxAt(km, kt);
   if (k === null) return [];
-  const kx = k % 8, ky = Math.floor(k / 8);
+  const kx = k % DX(), ky = Math.floor(k / DX());
   const out: Array<{ x: number; y: number; m: number; t: number }> = [];
   for (const [m, t] of game.mv.timelines()) {
     const n = nodeAt(m, t);
     if (!n) continue;
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < DX() * DY(); i++) {
       const p = (n.pieces[i] ?? 0) | 0;
       if (!p || pieceColor(p) === game.currentPlayer) continue;
       let tg: ReturnType<Game["targets"]>;
-      try { tg = game.targets((game.isTimeTravel ? [i % 8, Math.floor(i / 8), m, t] : [i % 8, Math.floor(i / 8)]) as Coord); } catch { continue; }
-      if (tg?.some((c) => c[0] === kx && c[1] === ky && (!game.isTimeTravel || (c[2] === km && c[3] === kt)))) out.push({ x: i % 8, y: Math.floor(i / 8), m, t });
+      try { tg = game.targets((game.isTimeTravel ? [i % DX(), Math.floor(i / DX()), m, t] : [i % DX(), Math.floor(i / DX())]) as Coord); } catch { continue; }
+      if (tg?.some((c) => c[0] === kx && c[1] === ky && (!game.isTimeTravel || (c[2] === km && c[3] === kt)))) out.push({ x: i % DX(), y: Math.floor(i / DX()), m, t });
     }
   }
   return out;
@@ -223,8 +228,8 @@ type MoveT = Game["turns"][number][number];
  *  game (shared by live play in playTarget and by reload replay). */
 function buildAction(from: number[], to: number[], before: Map<number, number>, mover: number): { rec: LastAction; destM: number | null } {
   const fx = from[0], fy = from[1], originM = from[2] ?? 0, originT = from[3] ?? 0;
-  const fromIdx = fx + 8 * fy;
-  const toIdx = to[0] + 8 * to[1];
+  const fromIdx = sqi(fx, fy);
+  const toIdx = sqi(to[0], to[1]);
   let destM: number | null = null;
   const hl: Record<string, number[]> = {};
   if (!game.isTimeTravel) {
@@ -567,7 +572,7 @@ function effLastByBoard(): Record<string, number[]> {
   const a = view.selAction != null ? view.actions[view.selAction] : null;
   if (!a) return view.lastByBoard;
   if (a.hl) return a.hl;
-  return a.kind === "spatial" ? { [`${a.tm},${a.tt}`]: [a.fx + 8 * a.fy, a.tx + 8 * a.ty] } : { [`${a.fm},${a.ft}`]: [a.fx + 8 * a.fy], [`${a.tm},${a.tt}`]: [a.tx + 8 * a.ty] };
+  return a.kind === "spatial" ? { [`${a.tm},${a.tt}`]: [sqi(a.fx, a.fy), sqi(a.tx, a.ty)] } : { [`${a.fm},${a.ft}`]: [sqi(a.fx, a.fy)], [`${a.tm},${a.tt}`]: [sqi(a.tx, a.ty)] };
 }
 
 function boardTag(m: number, t: number): string {
@@ -694,18 +699,18 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       const cap = new Set<number>();
       if (view.selected && view.selOrigin === `${m},${t}`) {
         const [sx, sy] = view.selected.split(",").map(Number);
-        sel = sx + 8 * sy;
+        sel = sqi(sx, sy);
       }
       for (const k of view.targets) {
         const c = k.split(",").map(Number);
         if (c[2] !== m || c[3] !== t) continue;
-        const i = c[0] + 8 * c[1];
+        const i = sqi(c[0], c[1]);
         tgt.add(i);
         if (((node.pieces[i] ?? 0) | 0) !== 0) cap.add(i);
       }
       let chk: number | null = null;
       if (isCheck) {
-        for (let i = 0; i < 64; i++) {
+        for (let i = 0; i < DX() * DY(); i++) {
           const p = (node.pieces[i] ?? 0) | 0;
           if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === game.currentPlayer) { chk = i; break; }
         }
@@ -714,14 +719,16 @@ function multiverseHtml(pending: Set<string>, checks: Set<string>): string {
       const jumpSet = new Set<number>();
       const la = effAction();
       if (la?.kind === "jump") for (const i of [...lastSet]) {
-        const isJump = la.hl ? (la.hl[`${m},${t}`] ?? []).includes(i) : (la.fm === m && la.ft === maxT(m) && la.fx + 8 * la.fy === i) || (la.tm === m && la.tt === t && la.tx + 8 * la.ty === i);
+        const isJump = la.hl ? (la.hl[`${m},${t}`] ?? []).includes(i) : (la.fm === m && la.ft === maxT(m) && sqi(la.fx, la.fy) === i) || (la.tm === m && la.tt === t && sqi(la.tx, la.ty) === i);
         if (isJump) { lastSet.delete(i); jumpSet.add(i); }
       }
+      // C: a spatial last move is an in-board arrow on its destination board only
+      const mvArrows = la?.kind === "spatial" && la.tm === m && la.tt === t ? [{ from: sqi(la.fx, la.fy), to: sqi(la.tx, la.ty), kind: "spatial" as const }] : [];
       const states = [need ? "Needs move" : "", isCheck ? "Check" : "", isPres ? (need ? "Present" : "Optional · Present") : "Past"].filter(Boolean).join(" · ");
       const cls = ["mvcell", frameCls(m, t, ctx, isCheck), isPres ? "present" : "", isFocus ? "on" : "", isCheck ? "chk" : "", tgtBoards.has(`${m},${t}`) ? "tgtboard" : "", reachCls(m, t).trim()].filter(Boolean).join(" ");
       const bang = isCheck ? `<button class="checkbang" data-check="${m},${t}" title="Show the check on ${boardName(m, t)}" aria-label="Check on ${boardName(m, t)}">!</button>` : "";
       cells.push(
-        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
+        `<div class="${cls}" data-mvcell="${m},${t}"><button class="mvtag" data-mvfocus="${m},${t}" title="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""} — tap again to fit all" aria-label="Zoom ${boardName(m, t)}${states ? ` · ${states}` : ""}">T${t} L${m > 0 ? "+" : ""}${m}</button>${bang}${boardSvg({ pieces: node.pieces, selected: sel, targets: tgt, captures: cap, check: chk, last: lastSet, jumpSq: jumpSet, arrows: mvArrows, dx: DX(), dy: DY(), cls: isFocus ? "mvboard focus" : "mvboard", bsq: `${m},${t}`, sqAttr: isFocus, flip: view.flipped })}</div>`,
       );
     }
     return `<div class="mvrow ${ctx.activeMs.has(m) ? "active" : "inactive"}" style="grid-template-columns:44px repeat(${maxAll + 1},minmax(0,1fr))">${'<span class="mv-llbl ' + (ctx.activeMs.has(m) ? "active" : "") + '">L' + (m > 0 ? "+" : "") + m + (ctx.activeMs.has(m) ? " ●" : "") + "</span>"}${cells.join("")}</div>`;
@@ -747,12 +754,15 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
       acts.push({ f: [sx, sy, om, ot], t: [c[0], c[1], c[2], c[3]], kind: c[2] === om && c[3] === ot ? "spatial" : "jump", sel: true });
     }
   }
-  const la0 = effAction(); if (la0) { const la = la0; acts.push({ f: [la.fx, la.fy, la.fm, la.ft === la.tt && la.kind === "spatial" ? la.ft : la.ft, ], t: [la.tx, la.ty, la.tm, la.tt], kind: la.kind }); acts[0].f = [la.fx, la.fy, la.fm, la.kind === "spatial" ? la.tt : la.ft]; }
+  // C: spatial last moves are drawn in-board by boardSvg (see multiverseHtml);
+  // only a jump/branch gets a curved cross-board overlay arrow, from the origin
+  // timeline's advanced board (fm, ft+1) to the board the piece landed on.
+  const la0 = effAction(); if (la0?.kind === "jump") { const la = la0; const ftAdv = nodeAt(la.fm, la.ft + 1) ? la.ft + 1 : la.ft; acts.push({ f: [la.fx, la.fy, la.fm, ftAdv], t: [la.tx, la.ty, la.tm, la.tt], kind: "jump" }); }
   for (const a of checkAtk) { const k = kingIdxAt(a.km, a.kt); if (k !== null) acts.push({ f: [a.x, a.y, a.m, a.t], t: [k % 8, Math.floor(k / 8), a.km, a.kt], kind: "check" }); }
   if (!acts.length) return;
   const gr = grid.getBoundingClientRect();
   if (!gr.width || !gr.height) return;
-  const pos = (x: number, y: number, m: number, t: number) => { const el = grid.querySelector(`[data-mvcell="${m},${t}"] .board`); if (!el) return null; const r = el.getBoundingClientRect(); const vx = view.flipped ? 7 - x : x; const vy = view.flipped ? y : 7 - y; return [r.left - gr.left + ((vx + 0.5) / 8) * r.width, r.top - gr.top + ((vy + 0.5) / 8) * r.height] as const; };
+  const pos = (x: number, y: number, m: number, t: number) => { const el = grid.querySelector(`[data-mvcell="${m},${t}"] .board`); if (!el) return null; const r = el.getBoundingClientRect(); const vx = view.flipped ? DX() - 1 - x : x; const vy = view.flipped ? y : DY() - 1 - y; return [r.left - gr.left + ((vx + 0.5) / DX()) * r.width, r.top - gr.top + ((vy + 0.5) / DY()) * r.height] as const; };
   const NS = "http://www.w3.org/2000/svg";
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "mvarrows"); svg.setAttribute("viewBox", `0 0 ${gr.width} ${gr.height}`);
@@ -823,20 +833,20 @@ function render(): void {
   let selIdx: number | null = null;
   if (view.selected && (!tt || !view.selOrigin || view.selOrigin === `${view.m},${view.t}`)) {
     const [x, y] = view.selected.split(",").map(Number);
-    selIdx = x + 8 * y;
+    selIdx = sqi(x, y);
   }
   const tgt = new Set<number>();
   const cap = new Set<number>();
   for (const k of view.targets) {
     const c = k.split(",").map(Number);
     if (tt && (c[2] !== view.m || c[3] !== view.t)) continue;
-    const i = c[0] + 8 * c[1];
+    const i = sqi(c[0], c[1]);
     tgt.add(i);
     if (((pieces[i] ?? 0) | 0) !== 0) cap.add(i);
   }
   let checkIdx: number | null = null;
   if (inCheck || view.checkPeek === `${view.m},${view.t}`) {
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < DX() * DY(); i++) {
       const p = (pieces[i] ?? 0) | 0;
       if (p > 0 && (p % 64 === 1 || p % 64 === 32) && Math.trunc(p / 64) === g.currentPlayer) {
         checkIdx = i;
@@ -864,15 +874,15 @@ function render(): void {
   if (over) meta.push(over.reason === "checkmate" ? `Checkmate · ${over.winner === 0 ? "White" : "Black"} wins` : "Draw · stalemate");
   const status = `<span class="turnlead"><i class="pdot ${g.currentPlayer ? "b" : "w"}"></i><strong>${turnName} to move</strong></span>${meta.length ? `<span class="turnmeta">${meta.join(" · ")}</span>` : ""}`;
   const fctx = presentCtx(pending);
-  const turnActions = `<span class="turnactions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>${canSubmit ? `<button class="primary" data-act="submit">End turn</button>` : ""}</span>`;
+  const turnActions = `<span class="turnactions">${tt ? `<button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button>` : ""}<button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>${canSubmit ? `<button class="primary" data-act="submit">End turn</button>` : ""}</span>`;
   // Focus board uses square highlights only; arrows live in the multiverse grid.
   const focusJump = new Set<number>();
   if (effA?.kind === "jump") {
     const hl = effA.hl?.[`${view.m},${view.t}`];
     if (hl) for (const i of hl) focusJump.add(i);
     else {
-      if (effA.fm === view.m && effA.tt === view.t) focusJump.add(effA.fx + 8 * effA.fy);
-      if (effA.tm === view.m && effA.tt === view.t) focusJump.add(effA.tx + 8 * effA.ty);
+      if (effA.fm === view.m && effA.tt === view.t) focusJump.add(sqi(effA.fx, effA.fy));
+      if (effA.tm === view.m && effA.tt === view.t) focusJump.add(sqi(effA.tx, effA.ty));
     }
   }
 
@@ -922,7 +932,7 @@ function render(): void {
     <select id="variant" aria-label="variant">${options}</select>
     <button data-act="new">New</button>
     <span class="tools">
-    <button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button>
+    ${tt ? `<button data-act="fit" title="Fit all boards (0)">Fit</button><button data-act="zoomout" title="Zoom out">−</button><button data-act="zoomin" title="Zoom in">+</button>` : ""}
     <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f) — a manual flip turns auto-flip off">Flip${view.autoFlip ? " · auto" : ""}</button>
     <button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
     </span>
@@ -935,12 +945,12 @@ function render(): void {
   ${view.notice ? `<div class="banner warn" role="alert">${esc(view.notice)}</div>` : ""}
   <main${mvMode ? ' class="mvmain"' : ""}>
     <section class="center">
-      <div class="focushead">
+      <div class="focushead"${tt ? "" : " hidden"}>
         <span class="focustitle">${tt ? `Multiverse · T${view.t} L${view.m > 0 ? "+" : ""}${view.m}${isPresent ? " · present" : ""}` : "Board"}</span>${tt && checkBoardsList.some((b) => b.m === view.m && b.t === view.t) ? `<button class="checkbang" data-check="${view.m},${view.t}" title="Show the check on this board" aria-label="Check on this board">!</button>` : ""}
         ${tt && kind !== "playable" ? `<span class="focstate ${kind}">${historical ? "Past · read-only" : "No move here"}</span>` : ""}
         ${tt ? `<span class="viewtoggle" role="group" aria-label="camera"><button data-act="fit">Fit</button><button data-act="zoomout" aria-label="Zoom out">−</button><button data-act="zoomin" aria-label="Zoom in">+</button><button data-act="present">Present</button></span>` : ""}
       </div>
-      ${mvMode ? `<div class="mvpan" id="mvpan"><div class="mvzoom" style="width:${Math.round(view.camZoom * 100)}%">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
+      ${mvMode ? `<div class="mvpan" id="mvpan"><div class="mvzoom" style="width:${Math.round(view.camZoom * 100)}%">${multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`)))}</div></div>` : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, arrows: effA?.kind === "spatial" ? [{ from: sqi(effA.fx, effA.fy), to: sqi(effA.tx, effA.ty), kind: "spatial" as const }] : [], dx: DX(), dy: DY(), labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}</div>`}
       ${selHintHtml}
       ${railsHtml()}<div class="only-mobile">${minimapHtml()}</div>
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square on its own board to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
@@ -950,7 +960,7 @@ function render(): void {
       ${tt ? `<div class="box mapbox only-desktop"><h2>Board map</h2>${minimapHtml()}</div>` : ""}
     </aside>
   </main>
-  <nav class="actionbar" aria-label="Turn actions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button><button data-act="zoom">${view.camBoard ? "Fit all" : "Zoom board"}</button></nav>`;
+  ${tt ? `<nav class="actionbar" aria-label="Turn actions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button><button data-act="zoom">${view.camBoard ? "Fit all" : "Zoom board"}</button></nav>` : ""}`;
   if (mvMode) { drawMvArrows(checkAtk); applyCamera(); }
   if (window.innerWidth >= 1024) document.querySelectorAll("details.panel").forEach((d) => { (d as HTMLDetailsElement).open = true; });
 }
@@ -968,9 +978,9 @@ function squareFromPoint(clientX: number, clientY: number): { x: number; y: numb
   if (!svg) return null;
   const r = svg.getBoundingClientRect();
   if (clientX < r.left || clientX >= r.right || clientY < r.top || clientY >= r.bottom) return null;
-  const vx = Math.floor(((clientX - r.left) / r.width) * 8);
-  const vy = Math.floor(((clientY - r.top) / r.height) * 8);
-  return view.flipped ? { x: 7 - vx, y: vy } : { x: vx, y: 7 - vy };
+  const vx = Math.floor(((clientX - r.left) / r.width) * DX());
+  const vy = Math.floor(((clientY - r.top) / r.height) * DY());
+  return view.flipped ? { x: DX() - 1 - vx, y: vy } : { x: vx, y: DY() - 1 - vy };
 }
 
 function cleanupDrag(): void {
