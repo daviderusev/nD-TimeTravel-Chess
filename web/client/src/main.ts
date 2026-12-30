@@ -51,7 +51,7 @@ const SAVE_KEY = "ndchess:v1";
 function fresh(variantId: string): void {
   game = createGame({ variant: variantId, autoSubmitTurn: true });
   overState = null;
-  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: "focus", atlasPage: 0, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
+  view = { ...view, m: 0, t: 0, selected: null, selOrigin: null, targets: [], mode: view.mode, atlasPage: 0, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
   ensureFocus();
 }
 
@@ -85,6 +85,7 @@ function load(): void {
         game.loadHistory(deserializeTurns(s.turns ?? []), deserializeMoves(s.pending ?? []));
         view = { m: s.m ?? 0, t: s.t ?? 0, selected: null, selOrigin: null, targets: [], mode: s.mode === "multiverse" ? "multiverse" : "focus", atlasPage: 0, eink: !!s.eink, flipped: !!s.flipped, lastByBoard: {}, lastAction: null, actions: [], selAction: null, illegal: null, notice: null, reachOnly: false, checkPeek: null };
         ensureFocus();
+        if (!s.mode && game.isTimeTravel) view.mode = window.innerWidth >= 1024 ? "multiverse" : "focus"; // no saved choice: grid on desktop, Focus on mobile
         return;
       }
     }
@@ -92,6 +93,7 @@ function load(): void {
     /* corrupt save: fall through to a new game */
   }
   fresh("tt-standard");
+  if (game.isTimeTravel) view.mode = window.innerWidth >= 1024 ? "multiverse" : "focus";
 }
 
 function nodeAt(m: number, t: number) {
@@ -567,62 +569,7 @@ function presentWidth(): number {
 
 /** One shared legend: frame / arrow / atlas conventions, behind a (?) toggle. */
 function legendHelpHtml(): string {
-  return `<details class="help"><summary class="helpbtn" title="Legend" aria-label="Legend help">?</summary><div class="helppop"><ul><li>Frame light / dark = White / Black to move</li><li>Thick frame = playable · thin frame = past</li><li>Red frame = check / illegal</li><li>Purple = present column + active timelines</li><li>Arrows: yellow = spatial · periwinkle = time travel · red = check</li><li>Filled = needs move · bold border = present · outline = focus</li></ul></div></details>`;
-}
-
-function atlasHtml(): string {
-  const tt = game.isTimeTravel;
-  const tls = game.mv.timelines();
-  const maxTAll = Math.max(0, ...tls.map(([, t]) => t));
-  const pages = tt ? Math.max(1, Math.ceil((maxTAll + 1) / 8)) : 1;
-  if (view.atlasPage >= pages) view.atlasPage = pages - 1;
-  const t0 = view.atlasPage * 8;
-  let ms: number[];
-  if (tt) {
-    const w = presentWidth();
-    ms = tls
-      .map(([m]) => m)
-      .filter((m) => Math.abs(m) <= w)
-      .sort((a, b) => b - a);
-  } else {
-    ms = [0];
-  }
-  const pending = new Set(game.pendingBoards().map((b) => `${b.m},${b.t}`));
-  const rows: string[] = [];
-  for (const m of ms) {
-    const mt = maxT(m);
-    const cells: string[] = [];
-    for (let k = 0; k < 8; k++) {
-      const t = t0 + k;
-      const node = tt ? game.mv.getNode(m, t) : k === 0 ? game.mv.getNode(0, 0) : null;
-      if (!node) {
-        cells.push('<div class="acell empty"></div>');
-        continue;
-      }
-      const cls = ["acell"];
-      if (m === view.m && t === view.t) cls.push("on");
-      if (t === mt) cls.push("present");
-      if (offBoardTargets().some(({ c }) => c[2] === m && c[3] === t)) cls.push("jump-tgt");
-      const needMove = pending.has(`${m},${t}`);
-      const state = needMove ? "Needs move" : t === mt ? "Present" : "";
-      if (needMove) cls.push("need");
-      if (reachCls(m, t)) cls.push("unreach");
-      cells.push(
-        `<button class="${cls.join(" ")}" data-board="${m},${t}" aria-label="${boardName(m, t)}">${boardSvg({
-          pieces: node.pieces,
-          cls: "mini",
-        })}<span class="acell-lbl">${tt ? `m${m}·t${t}` : "8×8"}</span>${state ? `<span class="astate${needMove ? " needtxt" : ""}">${state}</span>` : ""}</button>`,
-      );
-    }
-    rows.push(`<div class="arow"><span class="mlbl">${tt ? `m ${m}` : ""}</span>${cells.join("")}</div>`);
-  }
-  const nav =
-    tt && pages > 1
-      ? `<div class="nav"><button data-act="pg-1">◀ page</button><span class="navlbl">t ${t0}–${Math.min(t0 + 7, maxTAll)}</span><button data-act="pg+1">page ▶</button></div>`
-      : tt
-        ? `<span class="muted">t 0–${maxTAll} · ${tls.length} timeline${tls.length === 1 ? "" : "s"}</span>`
-        : "";
-  return `<div class="atlas">${nav}<div class="atlas-grid">${rows.join("")}</div></div>`;
+  return `<details class="help"><summary class="helpbtn" title="Legend" aria-label="Legend help">?</summary><div class="helppop"><ul><li>Frame light / dark = White / Black to move</li><li>Thick frame = playable · thin frame = past</li><li>Red frame = check / illegal</li><li>Purple = present column + active timelines</li><li>Arrows: yellow = spatial · periwinkle = time travel · red = check</li><li>Filled = needs move · bold border = present · outline = focus</li></ul><h3>Play</h3><p>Tap a piece, then a target square (or pick a target from the list). Click any board in the grid or on the board map to focus it.</p><h3>Keys</h3><p>←/→ time · ↑/↓ timeline · n next board · u undo · Enter end turn · e e-ink · v Focus/Multiverse · f flip · [ ] step recorded move · Esc clear it.</p></div></details>`;
 }
 
 /** Boards a selected piece can reach (its origin + every target board), or null
@@ -771,15 +718,18 @@ function drawMvArrows(checkAtk: Array<{ x: number; y: number; m: number; t: numb
   const svg = document.createElementNS(NS, "svg");
   svg.setAttribute("class", "mvarrows"); svg.setAttribute("viewBox", `0 0 ${gr.width} ${gr.height}`);
   const defs = document.createElementNS(NS, "defs");
-  for (const [kind, colour] of Object.entries({ spatial: "#d9a400", jump: "#7c8cff", check: "#c62828" })) { const mk = document.createElementNS(NS, "marker"); mk.setAttribute("id", `mvah-${kind}`); mk.setAttribute("viewBox", "0 0 10 10"); mk.setAttribute("refX", "8"); mk.setAttribute("refY", "5"); mk.setAttribute("markerWidth", "7"); mk.setAttribute("markerHeight", "7"); mk.setAttribute("orient", "auto-start-reverse"); const tri = document.createElementNS(NS, "path"); tri.setAttribute("d", "M0,0 L10,5 L0,10 z"); tri.setAttribute("fill", colour); mk.appendChild(tri); defs.appendChild(mk); }
+  for (const [kind, colour] of Object.entries({ spatial: "#d9a400", jump: "#7c5cd6", check: "#c62828" })) { const mk = document.createElementNS(NS, "marker"); mk.setAttribute("id", `mvah-${kind}`); mk.setAttribute("viewBox", "0 0 10 10"); mk.setAttribute("refX", "8"); mk.setAttribute("refY", "5"); mk.setAttribute("markerWidth", "7"); mk.setAttribute("markerHeight", "7"); mk.setAttribute("orient", "auto-start-reverse"); const tri = document.createElementNS(NS, "path"); tri.setAttribute("d", "M0,0 L10,5 L0,10 z"); tri.setAttribute("fill", colour); mk.appendChild(tri); defs.appendChild(mk); }
   svg.appendChild(defs);
   for (const a of acts) {
     const p1 = pos(a.f[0], a.f[1], a.f[2], a.f[3]); const p2 = pos(a.t[0], a.t[1], a.t[2], a.t[3]);
     if (!p1 || !p2) continue;
+    // shorten the shaft so the arrow sits between the two squares, not through the whole board
+    const q1 = [p1[0] + (p2[0] - p1[0]) * 0.22, p1[1] + (p2[1] - p1[1]) * 0.22] as const;
+    const q2 = [p2[0] + (p1[0] - p2[0]) * 0.22, p2[1] + (p1[1] - p2[1]) * 0.22] as const;
     const curved = a.kind === "jump" || a.f[2] !== a.t[2];
     const el = document.createElementNS(NS, curved ? "path" : "line");
-    if (curved) el.setAttribute("d", `M${p1[0]},${p1[1]} Q${(p1[0] + p2[0]) / 2},${(p1[1] + p2[1]) / 2 - 30} ${p2[0]},${p2[1]}`);
-    else { el.setAttribute("x1", `${p1[0]}`); el.setAttribute("y1", `${p1[1]}`); el.setAttribute("x2", `${p2[0]}`); el.setAttribute("y2", `${p2[1]}`); }
+    if (curved) el.setAttribute("d", `M${q1[0]},${q1[1]} Q${(q1[0] + q2[0]) / 2},${(q1[1] + q2[1]) / 2 - 30} ${q2[0]},${q2[1]}`);
+    else { el.setAttribute("x1", `${q1[0]}`); el.setAttribute("y1", `${q1[1]}`); el.setAttribute("x2", `${q2[0]}`); el.setAttribute("y2", `${q2[1]}`); }
     el.setAttribute("class", `mvarr ${a.kind}`); el.setAttribute("marker-end", `url(#mvah-${a.kind})`);
     svg.appendChild(el);
   }
@@ -840,6 +790,7 @@ function render(): void {
   if (over) meta.push(over.reason === "checkmate" ? `Checkmate · ${over.winner === 0 ? "White" : "Black"} wins` : "Draw · stalemate");
   const status = `<span class="turnlead"><i class="pdot ${g.currentPlayer ? "b" : "w"}"></i><strong>${turnName} to move</strong></span>${meta.length ? `<span class="turnmeta">${meta.join(" · ")}</span>` : ""}`;
   const fctx = presentCtx(pending);
+  const turnActions = `<span class="turnactions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>${canSubmit ? `<button class="primary" data-act="submit">End turn</button>` : ""}</span>`;
   // Focus board uses square highlights only; arrows live in the multiverse grid.
   const focusJump = new Set<number>();
   if (effA?.kind === "jump") {
@@ -873,33 +824,6 @@ function render(): void {
     .map(({ i, c }) => `<button class="tbtn" data-act="play:${i}">${tt ? `${sqName(c[0], c[1])} @ m${c[2]}·t${c[3]}` : sqName(c[0], c[1])}</button>`)
     .join("");
 
-  const queueHtml =
-    pending.length > 0
-      ? pending
-          .map(
-            (b) =>
-              `<button class="qbtn${b.m === view.m && b.t === view.t ? " on" : ""}" data-board="${b.m},${b.t}">${boardName(b.m, b.t)}</button>`,
-          )
-          .join("")
-      : '<span class="muted">—</span>';
-
-  const navHtml = tt
-    ? `<div class="nav">
-        <button data-act="t-1" aria-label="earlier time">◀ t</button>
-        <span class="navlbl">t ${view.t}${isPresent ? " · present" : ""}</span>
-        <button data-act="t+1" aria-label="later time">t ▶</button>
-        <button data-act="m-1" aria-label="previous timeline">▲ m</button>
-        <span class="navlbl">m ${view.m}</span>
-        <button data-act="m+1" aria-label="next timeline">m ▼</button>
-        ${isPresent ? "" : '<button data-act="present">Jump to present</button>'}
-      </div>`
-    : "";
-
-  const queueBar =
-    tt && pending.length > 0
-      ? `<button data-act="nextboard">Next board needing a move (${pending.length})</button>`
-      : "";
-
   const moveCells: Array<string | null> = g.turns.map((turn) => esc(turnText(turn)));
   let pendingIdx = -1;
   if (g.pendingMoves.length) {
@@ -926,13 +850,12 @@ function render(): void {
     <select id="variant" aria-label="variant">${options}</select>
     <button data-act="new">New</button>
     <span class="tools">
-    <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button>
     <button data-act="flip" class="${view.flipped ? "on" : ""}" title="Flip board (f)">Flip</button>
     <button data-act="eink" class="${view.eink ? "on" : ""}">${view.eink ? "E-ink ✓" : "E-ink"}</button>
     </span>
     ${legendHelpHtml()}
   </header>
-  <div class="status turnbar ${g.currentPlayer ? "b" : "w"}" role="status">${status}</div>
+  <div class="status turnbar ${g.currentPlayer ? "b" : "w"}" role="status">${status}${turnActions}</div>
   ${tt && historical ? `<div class="banner" role="alert"><strong>Past board.</strong> ${esc(boardName(view.m, view.t))} is in the past and read-only — moves only count on a present board that still needs one. <button data-act="nextboard">Next board needing a move</button> <button data-act="present">Jump to present</button></div>` : ""}
   ${over ? `<div class="banner over" role="alert"><strong>${over.reason === "checkmate" ? `Checkmate — ${over.winner === 0 ? "White" : "Black"} wins.` : "Stalemate — it's a draw."}</strong> ${over.reason === "checkmate" ? `${turnName} is in check and has no move that resolves it.` : `${turnName} is not in check but has no legal move.`} The board is locked. <button data-act="new">New game</button> <button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo last move</button></div>` : ""}
   ${!over && inCheck ? `<div class="banner check" role="alert"><strong>Check.</strong> Your king is in check ${tt && checkBoardsList.length ? `on ${checkBoardsList.map((b) => esc(boardName(b.m, b.t))).join(", ")}` : "on the board"} — you must resolve it before you can submit your turn: capture the checking piece, block the attack, or move your king to safety.${atkTxt}${tt ? ' <button data-act="nextboard">Next board needing a move</button>' : ""}</div>` : ""}
@@ -943,23 +866,18 @@ function render(): void {
         <span class="focustitle">${tt ? `Focus · T${view.t} L${view.m > 0 ? "+" : ""}${view.m}${isPresent ? " · present" : ""}` : "Board"}</span>${tt && checkBoardsList.some((b) => b.m === view.m && b.t === view.t) ? `<button class="checkbang" data-check="${view.m},${view.t}" title="Show the check on this board" aria-label="Check on this board">!</button>` : ""}
         ${tt && kind !== "playable" ? `<span class="focstate ${kind}">${historical ? "Past · read-only" : "No move here"}</span>` : ""}
         ${tt ? `<span class="viewtoggle" role="group" aria-label="view"><button data-act="view:focus" class="${mvMode ? "" : "on"}">Focus</button><button data-act="view:multiverse" class="${mvMode ? "on" : ""}">Multiverse</button></span>` : ""}
-        ${queueBar}
-        <button class="primary submit" data-act="submit"${canSubmit ? "" : " disabled"} title="${canSubmit ? "End your turn" : "Play on every board that needs a move (and resolve check) first"}">Submit turn${canSubmit ? " ✓" : ""}</button>
       </div>
-      ${mvMode ? "" : navHtml}
       ${mvMode ? multiverseHtml(new Set(pending.map((b) => `${b.m},${b.t}`)), new Set(checkBoardsList.map((b) => `${b.m},${b.t}`))) : `<div class="boardwrap ${frameCls(view.m, view.t, fctx, inCheck && checkIdx !== null)}">${boardSvg({ pieces, selected: selIdx, targets: tgt, captures: cap, check: checkIdx, last, jumpSq: focusJump, labels: true, sqAttr: true, cls: "focus", flip: view.flipped })}${portalsHtml()}</div>${jumpPreviewHtml()}`}
       ${selHintHtml}
-      ${railsHtml()}${minimapHtml()}
+      ${mvMode ? "" : railsHtml()}<div class="only-mobile">${minimapHtml()}</div>
       <div class="targets">${view.selected ? (targetHtml ? `<span class="muted">Jump targets:</span>${targetHtml}` : view.targets.length ? '<span class="muted">Tap a highlighted square to move.</span>' : '<span class="muted">No legal moves for this piece.</span>') : ""}</div>
     </section>
     <aside class="side">
-      <details class="box panel"><summary>Boards needing a move</summary><div class="qrow">${queueHtml}</div></details>
       <details class="box panel"><summary>Moves</summary><div class="moves">${movesHtml || '<span class="muted">No moves yet.</span>'}</div>${selCaptionHtml}</details>
+      ${tt ? `<div class="box mapbox only-desktop"><h2>Board map</h2>${minimapHtml()}</div>` : ""}
     </aside>
-    <details class="box atlasesec panel"><summary>Atlas</summary>${atlasHtml()}</details>
   </main>
-  <nav class="actionbar" aria-label="Turn actions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board to play (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button><button data-act="view:${mvMode ? "focus" : "multiverse"}">${mvMode ? "Focus view" : "Multiverse view"}</button></nav>
-  <footer class="foot">Tap a piece, then a target square (or pick a target from the list). Keys: ←/→ time · ↑/↓ timeline · n next board · u undo · Enter submit · e e-ink · v multiverse · f flip · [ ] step recorded move · Esc clear it.</footer>`;
+  <nav class="actionbar" aria-label="Turn actions"><button data-act="nextboard"${pending.length ? "" : " disabled"}>Next board (${pending.length})</button><button data-act="undo"${g.canUndo ? "" : " disabled"}>Undo</button><button data-act="view:${mvMode ? "focus" : "multiverse"}">${mvMode ? "Focus view" : "Multiverse view"}</button></nav>`;
   if (mvMode) drawMvArrows(checkAtk);
   if (window.innerWidth >= 1024) document.querySelectorAll("details.panel").forEach((d) => { (d as HTMLDetailsElement).open = true; });
 }
@@ -1015,8 +933,6 @@ function handleAct(act: string): void {
   else if (act === "m+1") stepM(1);
   else if (act === "nextboard") goNextPending();
   else if (act === "present") { view.t = maxT(view.m); view.notice = null; clearSel(); }
-  else if (act === "pg-1") view.atlasPage = Math.max(0, view.atlasPage - 1);
-  else if (act === "pg+1") view.atlasPage++;
   else if (act.startsWith("play:")) playTarget(Number(act.slice(5)));
 }
 
